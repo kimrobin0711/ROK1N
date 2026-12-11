@@ -1,0 +1,84 @@
+import { useSyncExternalStore } from 'react';
+import { api } from './api';
+import { applyTheme, themeById } from './themes';
+import type { LayoutProfile } from '../widgets/layout';
+import { DEFAULT_PROFILES } from '../widgets/defaults';
+
+export interface UiSettings {
+  theme: string;
+  glow: number;              // 0..1.5 – Helligkeit leuchtstarker Elemente
+  fpsCap: number;            // 0 = Bildschirmrate, sonst 30/60/120
+  effects: 'full' | 'reduced' | 'minimal';
+  reduceWhileGaming: boolean;
+  sounds: boolean;
+  soundVolume: number;
+  oled: { pixelShift: boolean; shiftMinutes: number; dimAfterMin: number; dimLevel: number; screensaverAfterMin: number; hideStaticAfterMin: number };
+  profiles: LayoutProfile[];
+  activeProfile: string;
+  screenBindings: Record<string, string>; // "5120x1440" → Profil-ID
+  overlay: { style: 'bar' | 'stack' | 'minimal'; scale: number; opacity: number; items: string[] };
+  stealth: { items: string[] };
+  energyPeriod: 'day' | 'week' | 'month' | 'year';
+  bootAnimation: boolean;
+}
+
+export const DEFAULT_UI: UiSettings = {
+  theme: 'rok1n', glow: 1, fpsCap: 60, effects: 'full', reduceWhileGaming: true, sounds: false, soundVolume: 0.35,
+  oled: { pixelShift: true, shiftMinutes: 3, dimAfterMin: 10, dimLevel: 0.35, screensaverAfterMin: 30, hideStaticAfterMin: 0 },
+  profiles: DEFAULT_PROFILES, activeProfile: 'auto', screenBindings: {},
+  overlay: { style: 'stack', scale: 1, opacity: 0.85, items: ['fps', 'low1', 'frametime', 'cpu', 'gpu', 'cpuTemp', 'gpuTemp', 'ram', 'vram', 'power'] },
+  stealth: { items: ['core', 'cpu', 'gpu', 'ram', 'net', 'fps', 'alerts'] },
+  energyPeriod: 'day',
+  bootAnimation: true,
+};
+
+const KEY = 'rok1n.ui.v1';
+let current: UiSettings = load();
+let version = 0;
+const listeners = new Set<() => void>();
+let saveTimer: number | undefined;
+
+function load(): UiSettings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return merge(JSON.parse(raw));
+  } catch { /* privater Modus */ }
+  return structuredClone(DEFAULT_UI);
+}
+
+function merge(p: Partial<UiSettings>): UiSettings {
+  const d = structuredClone(DEFAULT_UI);
+  const r = { ...d, ...p, oled: { ...d.oled, ...(p.oled ?? {}) }, overlay: { ...d.overlay, ...(p.overlay ?? {}) }, stealth: { ...d.stealth, ...(p.stealth ?? {}) } };
+  if (!Array.isArray(r.profiles) || r.profiles.length === 0) r.profiles = d.profiles;
+  // Neue Standardprofile ergänzen, ohne eigene zu überschreiben
+  for (const def of d.profiles) if (!r.profiles.some(x => x.id === def.id)) r.profiles.push(def);
+  return r;
+}
+
+export const ui = {
+  get: () => current,
+  subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+  version: () => version,
+  set(patch: Partial<UiSettings> | ((u: UiSettings) => Partial<UiSettings>)) {
+    const p = typeof patch === 'function' ? patch(current) : patch;
+    current = { ...current, ...p };
+    version++;
+    applyTheme(themeById(current.theme), current.glow);
+    try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* ignore */ }
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => { api.put('/api/ui', current).catch(() => { /* offline: lokal gespeichert */ }); }, 800);
+    for (const l of listeners) l();
+  },
+  /** Serverseitige UI-Einstellungen übernehmen (gleiche Einstellungen in Desktop-App und Browser). */
+  hydrate(server: Partial<UiSettings> | undefined) {
+    if (server && Object.keys(server).length > 0) { current = merge(server); version++; for (const l of listeners) l(); }
+    applyTheme(themeById(current.theme), current.glow);
+  },
+};
+
+export function useUi(): UiSettings {
+  useSyncExternalStore(ui.subscribe, ui.version);
+  return current;
+}
+
+export const screenKey = () => `${Math.round(screen.width * devicePixelRatio)}x${Math.round(screen.height * devicePixelRatio)}`;

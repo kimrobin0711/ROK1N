@@ -1,0 +1,15 @@
+bin/
+obj/
+node_modules/
+web/dist/
+artifacts/
+*.user
+.vs/
+.vscode/
+*.db
+*.db-shm
+*.db-wal
+test-results/
+playwright-report/
+tools/*.exe
+tools/*-LICENSE.txt
