@@ -75,7 +75,12 @@ internal static class Api
             lan = new { enabled = h.Store.Settings.NetworkAccess.LanEnabled, bound = h.LanBound, error = h.LanError, addresses = Rok1nHost.LanAddresses(), pairing = h.Auth.PairingActive },
             capabilities = h.Engine.Latest?.Capabilities, dataDirectory = IsLocal(ctx) ? h.Store.DataDirectory : null,
             historyBytes = h.History.DatabaseBytes(), clients = h.Hub.Count, intervalMs = h.Engine.CurrentIntervalMs(),
-            engine = new { stage = h.Engine.CurrentStage, lastError = h.Engine.LastError, lastErrorAt = h.Engine.LastErrorAt, consecutiveErrors = h.Engine.ConsecutiveErrors, hasSnapshot = h.Engine.Latest is not null },
+            engine = new
+            {
+                stage = h.Engine.CurrentStage, lastError = h.Engine.LastError, lastErrorAt = h.Engine.LastErrorAt, consecutiveErrors = h.Engine.ConsecutiveErrors, hasSnapshot = h.Engine.Latest is not null,
+                tickMs = Math.Round(h.Engine.LastTickMs, 1), maxTickMs = Math.Round(h.Engine.MaxTickMs, 1),
+                timings = h.Engine.SourceTimings?.OrderByDescending(kv => kv.Value.max).Select(kv => new { area = kv.Key, lastMs = kv.Value.last, maxMs = kv.Value.max })
+            },
             logFile = IsLocal(ctx) ? Rok1n.Core.Util.Log.FilePath : null
         }, Rok1nHost.Json));
 

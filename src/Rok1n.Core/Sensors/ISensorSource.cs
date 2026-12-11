@@ -31,6 +31,8 @@ public interface ISensorSource : IDisposable
     void Initialize(Rok1nSettings settings);
     /// <summary>Aktueller Schritt während der Initialisierung (für die Startanzeige), sonst null.</summary>
     string? InitStage => null;
+    /// <summary>Dauer der Teilbereiche (letzte Messung / Maximum seit Start, ms) – für die Diagnose.</summary>
+    IReadOnlyDictionary<string, (double last, double max)>? Timings => null;
     SensorFrame Collect(CollectOptions options);
     /// <summary>Wird ausgelöst, wenn sich die Hardware-Konfiguration ändert (z. B. USB-Laufwerk, neue GPU).</summary>
     event EventHandler<string>? HardwareChanged;

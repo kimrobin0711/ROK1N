@@ -13,8 +13,24 @@ internal static class Program
         _mutex = new Mutex(true, MutexName, out var created);
         if (!created)
         {
-            try { using var ev = EventWaitHandle.OpenExisting(ShowEventName); ev.Set(); } catch { }
-            return;
+            // Läuft eine ANDERE Version (anderer Ordner), wäre ein Update sonst wirkungslos → Wechsel anbieten.
+            using var other = Upgrade.OtherVersion();
+            if (other is not null)
+            {
+                var path = "";
+                try { path = other.MainModule?.FileName ?? ""; } catch { }
+                var answer = MessageBox.Show($"Eine andere RØK1N-Version läuft noch:\n{path}\n\nSoll sie beendet und diese Version gestartet werden?",
+                    "RØK1N – Versionswechsel", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (answer != DialogResult.Yes || !Upgrade.StopOther(other)) return;
+                _mutex.Dispose();
+                _mutex = new Mutex(true, MutexName, out created);
+                if (!created && !_mutex.WaitOne(5000)) return;
+            }
+            else
+            {
+                try { using var ev = EventWaitHandle.OpenExisting(ShowEventName); ev.Set(); } catch { }
+                return;
+            }
         }
 
         // Portabler Modus: Datei "portable.flag" neben der EXE oder --portable → Daten im App-Ordner.
@@ -28,8 +44,15 @@ internal static class Program
             if (!portable && !Directory.Exists(dataDir) && Directory.Exists(legacyDir))
                 try { Directory.Move(legacyDir, dataDir); } catch { /* alte Version läuft noch → frischer Start */ }
         }
+        string? imported = null, importedPm = null;
+        if (portable)
+        {
+            try { imported = Rok1n.Core.Util.PortableUpgrade.ImportData(AppContext.BaseDirectory, dataDir); } catch (Exception ex) { Log(Path.GetTempPath(), ex); }
+            try { importedPm = Rok1n.Core.Util.PortableUpgrade.ImportPresentMon(AppContext.BaseDirectory); } catch { }
+        }
         Directory.CreateDirectory(dataDir);
         DesktopSettings.MigrateLegacyAutostart();
+        DesktopSettings.RepairAutostartPath();
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
@@ -39,6 +62,9 @@ internal static class Program
         Application.ThreadException += (_, e) => Log(dataDir, e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log(dataDir, e.ExceptionObject as Exception);
 
+        Rok1n.Core.Util.Log.Configure(dataDir);
+        if (imported is not null) Rok1n.Core.Util.Log.Info($"Daten der Vorversion übernommen aus {imported} (Original unverändert)");
+        if (importedPm is not null) Rok1n.Core.Util.Log.Info($"PresentMon übernommen aus {importedPm}");
         var app = new DesktopApp(dataDir, portable, startHidden: args.Contains("--autostart") || args.Contains("--minimized"), devTools: args.Contains("--devtools"));
 
         var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);

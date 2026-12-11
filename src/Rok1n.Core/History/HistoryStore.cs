@@ -51,34 +51,61 @@ public sealed class HistoryStore : IDisposable
     {
         Path = path; _settings = settings;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
-        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
-        _db.Open();
-        Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY;");
-        Exec("""
-            CREATE TABLE IF NOT EXISTS metric(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
-            CREATE TABLE IF NOT EXISTS s5(m INTEGER NOT NULL, t INTEGER NOT NULL, sum REAL, n INTEGER, mn REAL, mx REAL, PRIMARY KEY(m,t)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS s60(m INTEGER NOT NULL, t INTEGER NOT NULL, sum REAL, n INTEGER, mn REAL, mx REAL, PRIMARY KEY(m,t)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS s3600(m INTEGER NOT NULL, t INTEGER NOT NULL, sum REAL, n INTEGER, mn REAL, mx REAL, PRIMARY KEY(m,t)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS energy(t INTEGER PRIMARY KEY, measured_wh REAL NOT NULL, estimated_wh REAL NOT NULL, gaming_wh REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS session(id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, exe TEXT, start INTEGER NOT NULL, end INTEGER,
-                detection TEXT, avg_fps REAL, low1 REAL, avg_cpu_load REAL, avg_gpu_load REAL, max_cpu_temp REAL, max_gpu_temp REAL,
-                avg_power REAL, energy_wh REAL, samples INTEGER NOT NULL DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS event(t INTEGER NOT NULL, kind TEXT NOT NULL, metric TEXT NOT NULL, value REAL, detail TEXT);
-            CREATE INDEX IF NOT EXISTS ix_event_t ON event(t);
-            CREATE INDEX IF NOT EXISTS ix_session_start ON session(start);
-            """);
-        // Sessions, die durch Absturz/Abschaltung offen blieben, abschließen (Ende ≈ Start + aufgezeichnete Sekunden).
+        try { _db = OpenAndCreate(path); }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26) // SQLITE_CORRUPT / SQLITE_NOTADB
+        {
+            // Beschädigte Datei (z. B. nach Stromausfall) beiseitelegen statt den Start zu verhindern.
+            SqliteConnection.ClearAllPools();
+            var bak = $"{path}.beschaedigt-{DateTime.Now:yyyyMMdd-HHmmss}";
+            foreach (var ext in new[] { "", "-wal", "-shm" }) if (File.Exists(path + ext)) File.Move(path + ext, bak + ext);
+            Util.Log.Warn($"Verlaufsdatenbank war beschädigt ({ex.Message}) – gesichert als {System.IO.Path.GetFileName(bak)}, neue Datenbank angelegt");
+            RecoveredFrom = bak;
+            _db = OpenAndCreate(path);
+        }
         // Migrationen (idempotent)
         AddColumn("session", "low01", "REAL");
         AddColumn("session", "frames", "INTEGER");
         AddColumn("energy", "recorded_s", "REAL");
         AddColumn("energy", "measured_s", "REAL");
+        // Sessions, die durch Absturz/Abschaltung offen blieben, abschließen (Ende ≈ Start + aufgezeichnete Sekunden).
         Exec("UPDATE session SET end = start + max(samples, 1), detection = detection || ' (unterbrochen)' WHERE end IS NULL;");
         using var cmd = _db.CreateCommand();
         cmd.CommandText = "SELECT id, key FROM metric";
         using var r = cmd.ExecuteReader();
         while (r.Read()) _metricIds[r.GetString(1)] = r.GetInt32(0);
     }
+
+
+    /// <summary>Gesetzt, wenn beim Start eine beschädigte Datenbank beiseitegelegt wurde.</summary>
+    public string? RecoveredFrom { get; }
+
+    private static SqliteConnection OpenAndCreate(string path)
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        db.Open();
+        try
+        {
+            Exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY;");
+            Exec(db, """
+                CREATE TABLE IF NOT EXISTS metric(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
+                CREATE TABLE IF NOT EXISTS s5(m INTEGER NOT NULL, t INTEGER NOT NULL, sum REAL, n INTEGER, mn REAL, mx REAL, PRIMARY KEY(m,t)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS s60(m INTEGER NOT NULL, t INTEGER NOT NULL, sum REAL, n INTEGER, mn REAL, mx REAL, PRIMARY KEY(m,t)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS s3600(m INTEGER NOT NULL, t INTEGER NOT NULL, sum REAL, n INTEGER, mn REAL, mx REAL, PRIMARY KEY(m,t)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS energy(t INTEGER PRIMARY KEY, measured_wh REAL NOT NULL, estimated_wh REAL NOT NULL, gaming_wh REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS session(id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, exe TEXT, start INTEGER NOT NULL, end INTEGER,
+                    detection TEXT, avg_fps REAL, low1 REAL, avg_cpu_load REAL, avg_gpu_load REAL, max_cpu_temp REAL, max_gpu_temp REAL,
+                    avg_power REAL, energy_wh REAL, samples INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS event(t INTEGER NOT NULL, kind TEXT NOT NULL, metric TEXT NOT NULL, value REAL, detail TEXT);
+                CREATE INDEX IF NOT EXISTS ix_event_t ON event(t);
+                CREATE INDEX IF NOT EXISTS ix_session_start ON session(start);
+                """);
+            using var c = db.CreateCommand(); c.CommandText = "SELECT count(*) FROM metric"; c.ExecuteScalar();
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
+    private static void Exec(SqliteConnection db, string sql) { using var c = db.CreateCommand(); c.CommandText = sql; c.ExecuteNonQuery(); }
 
     private void Exec(string sql) { using var c = _db.CreateCommand(); c.CommandText = sql; c.ExecuteNonQuery(); }
 

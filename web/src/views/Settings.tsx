@@ -147,6 +147,8 @@ export function SettingsView() {
   const d = useDesktop();
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  // Diagnosestatus (Messdauer je Teilbereich, letzter Fehler) laufend aktualisieren, solange die Optionen offen sind
+  useEffect(() => { void store.refreshStatus(); const t = setInterval(() => void store.refreshStatus(), 5000); return () => clearInterval(t); }, []);
   useEffect(() => { if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView(); }, []);
   const save = (p: Partial<ServerSettings>) => serverSettings.save(p);
   const th = ss?.thresholds ?? DEFAULT_THRESHOLDS;
@@ -280,6 +282,15 @@ export function SettingsView() {
         </div>
         {st.status?.engine?.lastError && <div className="note warn" style={{ marginTop: 12 }}>Letzter Messfehler: {st.status.engine.lastError}</div>}
         {st.status?.logFile && <p className="dim small" style={{ marginTop: 10 }}>Protokoll: <code>{st.status.logFile}</code></p>}
+        {st.status?.engine?.timings && st.status.engine.timings.length > 0 && (
+          <details className="timings" style={{ marginTop: 12 }}>
+            <summary>Messdauer je Teilbereich – letzte Messung {num(st.status.engine.tickMs, 0)} ms, längste seit Start {num(st.status.engine.maxTickMs, 0)} ms</summary>
+            <table className="grid"><thead><tr><th>Bereich</th><th className="r">zuletzt</th><th className="r">max. seit Start</th></tr></thead>
+              <tbody>{st.status.engine.timings.map(t => <tr key={t.area} className={t.maxMs > 1500 ? 'slow' : undefined}><td>{t.area}</td><td className="r num">{num(t.lastMs, 1)} ms</td><td className="r num">{num(t.maxMs, 0)} ms</td></tr>)}</tbody>
+            </table>
+            <p className="dim small">Bereiche über 1,5 s werden im Protokoll vermerkt. Laufwerks- und WMI-Abfragen laufen im Hintergrund und bremsen den Messtakt nicht.</p>
+          </details>
+        )}
         <h3 className="sub">Sensorquellen</h3>
         <div className="caps">
           {([['LibreHardwareMonitor', caps?.hardwareMonitor], ['NVIDIA NVML', caps?.nvml], ['PresentMon (FPS)', caps?.presentMon], ['PawnIO-Treiber', caps?.pawnIo], ['Administratorrechte', caps?.elevated]] as [string, boolean | undefined][]).map(([l, ok]) => <span key={l} className={`pill ${ok ? 'on' : ''}`}><i className="led" />{l}</span>)}

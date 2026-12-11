@@ -8,7 +8,7 @@ Echtzeit-Hardwaremonitor für Windows-Gaming-PCs: ein futuristisches Command Cen
 
 ## Schnellstart (Windows 11)
 
-1. `ROK1N-1.1.0-portable-win-x64.zip` entpacken (oder den Installer ausführen) und `ROK1N.exe` starten.
+1. `ROK1N-1.1.2-portable-win-x64.zip` entpacken (oder den Installer ausführen) und `ROK1N.exe` starten.
 2. RØK1N startet **ohne Adminrechte**. Damit laufen GPU (NVML), CPU-Auslastung und -Takt, RAM, Laufwerke, Netzwerk, Prozesse und Monitore.
 3. Für **CPU-Temperaturen, Mainboard-Lüfter, Pumpen, Spannungen und VRM-Werte**:
    * den PawnIO-Treiber installieren (https://pawnio.eu, ersetzt den unsicheren WinRing0-Treiber),
@@ -103,7 +103,7 @@ cd web; npx vitest run                  # Frontend-Logik (Layout, Formatierung, 
 npx playwright install chrome; npx playwright test   # 23 E2E-Tests gegen den echten Agenten im Demo-Modus
 ```
 
-Release: `.\build.ps1` erzeugt `artifacts\ROK1N-1.1.0-portable-win-x64.zip` und, falls Inno Setup 6 installiert ist, den Installer.
+Release: `.\build.ps1` erzeugt `artifacts\ROK1N-1.1.2-portable-win-x64.zip` und, falls Inno Setup 6 installiert ist, den Installer.
 
 **Portabler Modus:** Liegt eine Datei `portable.flag` neben `ROK1N.exe` (oder wird `--portable` übergeben), speichert RØK1N alles in `.\data` statt in `%LOCALAPPDATA%\ROK1N`.
 

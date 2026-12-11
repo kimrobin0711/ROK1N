@@ -17,25 +17,35 @@ public static class Log
     public static void Configure(string directory)
     {
         Directory.CreateDirectory(directory);
-        _path = Path.Combine(directory, "rok1n.log");
+        var path = Path.Combine(directory, "rok1n.log");
+        if (_path == path) return; // bereits eingerichtet (Desktop-App und Dienst teilen sich das Protokoll)
+        _path = path;
         try { if (_path is not null) EnsureBom(_path); } catch { }
         Info($"––– Start {DateTime.Now:yyyy-MM-dd HH:mm:ss} · {Environment.OSVersion} · .NET {Environment.Version} · Prozess {Environment.ProcessId} –––");
     }
 
     public static void Info(string msg) => Write("INFO ", msg);
-    public static void Warn(string msg) => Write("WARN ", msg);
+    public static void Warn(string msg, string? throttleKey = null)
+    {
+        if (Throttled(throttleKey, ref msg)) return;
+        Write("WARN ", msg);
+    }
 
     public static void Error(string msg, Exception? ex = null, string? throttleKey = null)
     {
-        var key = throttleKey is null ? null : $"{throttleKey}|{ex?.GetType().Name}|{ex?.Message}";
-        if (key is not null)
-        {
-            var now = DateTime.UtcNow;
-            if (_seen.TryGetValue(key, out var s) && now - s.last < TimeSpan.FromMinutes(10)) { _seen[key] = (s.last, s.suppressed + 1); return; }
-            if (_seen.TryGetValue(key, out var prev) && prev.suppressed > 0) msg += $" (zuvor {prev.suppressed}× unterdrückt)";
-            _seen[key] = (now, 0);
-        }
+        if (Throttled(throttleKey is null ? null : $"{throttleKey}|{ex?.GetType().Name}|{ex?.Message}", ref msg)) return;
         Write("ERROR", ex is null ? msg : $"{msg}: {ex}");
+    }
+
+    /// <summary>Gleiche Meldung höchstens alle 10 Minuten; Anzahl unterdrückter Wiederholungen wird angehängt.</summary>
+    private static bool Throttled(string? key, ref string msg)
+    {
+        if (key is null) return false;
+        var now = DateTime.UtcNow;
+        if (_seen.TryGetValue(key, out var s) && now - s.last < TimeSpan.FromMinutes(10)) { _seen[key] = (s.last, s.suppressed + 1); return true; }
+        if (_seen.TryGetValue(key, out var prev) && prev.suppressed > 0) msg += $" (zuvor {prev.suppressed}× unterdrückt)";
+        _seen[key] = (now, 0);
+        return false;
     }
 
     private static void Write(string level, string msg)

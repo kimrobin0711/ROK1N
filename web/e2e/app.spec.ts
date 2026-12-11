@@ -77,6 +77,9 @@ test.describe('Desktop 1920×1080', () => {
   test('Diagnose zeigt den Status der Sensorquellen', async ({ page }) => {
     await open(page, '/settings');
     await expect(page.locator('.caps')).toBeVisible();
+    // Messdauer je Teilbereich erscheint auch, wenn die Optionen vor der ersten Messung geöffnet wurden
+    await page.locator('.timings summary').click({ timeout: 15000 });
+    await expect(page.locator('.timings table')).toContainText('ms');
   });
 
   test('Dashboard-Editor: verschieben, hinzufügen, entfernen und speichern', async ({ page }) => {

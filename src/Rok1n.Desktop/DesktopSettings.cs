@@ -60,6 +60,20 @@ public sealed class DesktopSettings
     }
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// <summary>Nach einem Update in einen neuen Ordner zeigt der Autostart noch auf die alte EXE → auf diese Version umstellen.</summary>
+    public static void RepairAutostartPath()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey);
+            if (k?.GetValue("ROK1N") is not string v) return;
+            if (v.Contains(Environment.ProcessPath ?? "\0", StringComparison.OrdinalIgnoreCase)) return;
+            AutostartEnabled = true;
+            Rok1n.Core.Util.Log.Info("Autostart auf diese Version umgestellt (vorher: " + v + ")");
+        }
+        catch { }
+    }
     public static bool AutostartEnabled
     {
         get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("ROK1N") is string; }

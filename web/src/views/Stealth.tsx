@@ -25,6 +25,10 @@ export function StealthView() {
       <header>
         <b>RØK1N</b><span className="dim">{s?.systemName}</span>
         {!desktop.available && <button className="btn sm ghost" onClick={() => navigate('/')}>Dashboard</button>}
+        {desktop.available && <span className="st-actions">
+          <button className="btn sm ghost" title="Hauptfenster öffnen (Strg+Alt+N)" onClick={() => desktop.send('showMain')}>Dashboard</button>
+          <button className="btn sm ghost" title="Stealth-Leiste schließen (Strg+Alt+S)" onClick={() => desktop.send('stealth', false)}>×</button>
+        </span>}
       </header>
       {s?.isDemo && <div className="demo-flag" style={{ margin: '0 12px 8px' }}>DEMO · simuliert</div>}
       {has_('core') && <div className="st-core"><SystemCore compact /><div className="st-score num">{s?.health?.score ?? DASH}</div></div>}

@@ -27,7 +27,14 @@ public sealed class MonitorEngine : IDisposable
     private readonly Func<Rok1nSettings> _settings;
     private readonly HistoryStore? _history;
     private readonly HealthScoreCalculator _health = new();
-    private readonly SensorValidator _validator = new();
+    private SensorValidator _validator = new();
+    /// <summary>Messabstand, ab dem eine Pause (Standby) angenommen wird.</summary>
+    public const double GapSeconds = 60;
+    public int GapsDetected { get; private set; }
+    public IReadOnlyDictionary<string, (double last, double max)>? SourceTimings => _source.Timings;
+    /// <summary>Dauer der letzten vollständigen Messung inkl. Auswertung (ms) und Maximum seit Start.</summary>
+    public double LastTickMs => _lastSampleMs;
+    public double MaxTickMs { get; private set; }
     private readonly SessionTracker _sessions;
     private readonly ConcurrentDictionary<string, ClientState> _clients = new();
     private readonly SensorStatsTracker _stats = new();
@@ -51,6 +58,9 @@ public sealed class MonitorEngine : IDisposable
     public string SourceName => _source.Name;
     public event EventHandler<SystemSnapshot>? SnapshotReady;
     public event EventHandler<SessionRecord>? SessionEnded { add => _sessions.SessionEnded += value; remove => _sessions.SessionEnded -= value; }
+
+    /// <summary>Zeitquelle (für Tests austauschbar).</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
 
     public MonitorEngine(ISensorSource source, Func<Rok1nSettings> settings, HistoryStore? history)
     {
@@ -122,6 +132,7 @@ public sealed class MonitorEngine : IDisposable
                 Log.Error("Messung fehlgeschlagen", ex, "tick");
             }
             _lastSampleMs = sw.Elapsed.TotalMilliseconds;
+            if (_lastSampleMs > MaxTickMs) MaxTickMs = _lastSampleMs;
             var wait = Math.Max(50, CurrentIntervalMs() - (int)sw.ElapsedMilliseconds);
             _wake.Reset();
             _wake.Wait(wait);
@@ -132,7 +143,7 @@ public sealed class MonitorEngine : IDisposable
     public SystemSnapshot Tick()
     {
         var settings = _settings();
-        var now = DateTimeOffset.UtcNow;
+        var now = Clock();
         _tick++;
         var wantReadings = _clients.Values.Any(c => c.WantsReadings);
         var includeStatic = now - _lastStatic > TimeSpan.FromMinutes(settings.Polling.StaticInfoRefreshMinutes);
@@ -152,6 +163,16 @@ public sealed class MonitorEngine : IDisposable
         }
 
         var dt = _lastTick == DateTimeOffset.MinValue ? 0 : (now - _lastTick).TotalSeconds;
+        if (dt > Math.Max(GapSeconds, CurrentIntervalMs() / 1000.0 * 3))
+        {
+            // Standby, Ruhezustand oder angehaltener Prozess: nichts über die Lücke hinweg fortschreiben.
+            Log.Info($"Messpause von {dt:0} s erkannt (Standby/Ruhezustand?) – Session, Spitzen- und Plausibilitätserkennung neu begonnen");
+            _sessions.End(_lastTick);
+            _spike.Clear();
+            _validator = new SensorValidator();
+            GapsDetected++;
+            dt = 0;
+        }
         _lastTick = now;
 
         var power = PowerEstimator.Estimate(frame, settings.Energy);

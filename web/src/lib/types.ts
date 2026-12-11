@@ -79,7 +79,7 @@ export interface Status {
   app: string; version: string; demo: boolean; source: string; systemId: string; systemName: string; principal: 'Local' | 'Device';
   port: number; lan: { enabled: boolean; bound: boolean; error?: string; addresses: string[]; pairing: boolean };
   capabilities?: Capabilities; dataDirectory?: string; historyBytes: number; clients: number; intervalMs: number;
-  engine?: { stage: string; lastError?: string; lastErrorAt?: string; consecutiveErrors: number; hasSnapshot: boolean };
+  engine?: { stage: string; lastError?: string; lastErrorAt?: string; consecutiveErrors: number; hasSnapshot: boolean; tickMs?: number; maxTickMs?: number; timings?: { area: string; lastMs: number; maxMs: number }[] };
   logFile?: string;
 }
 

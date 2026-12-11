@@ -46,6 +46,12 @@ public sealed class DesktopApp : ApplicationContext
             Unprotect = t => Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(t), null, DataProtectionScope.CurrentUser)),
         });
         Host.Engine.Alerts.AlertRaised += (_, a) => _ui.Post(_ => Notify(a), null);
+        // Nach Standby/Ruhezustand sofort neu messen (die Engine erkennt die Lücke selbst und schreibt nichts fort).
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+        {
+            if (e.Mode == Microsoft.Win32.PowerModes.Resume) { Rok1n.Core.Util.Log.Info("Windows meldet: Fortsetzen nach Standby"); Host.Engine.Wake(); }
+            else if (e.Mode == Microsoft.Win32.PowerModes.Suspend) Rok1n.Core.Util.Log.Info("Windows meldet: Wechsel in Standby");
+        };
         Host.Restarted += (_, _) => _ui.Post(_ => { foreach (var f in Forms()) f.Navigate(); }, null);
 
         _tray = new NotifyIcon { Icon = AppIcon, Text = "RØK1N // SYSTEM CONTROL", Visible = true, ContextMenuStrip = BuildMenu() };
@@ -160,6 +166,7 @@ public sealed class DesktopApp : ApplicationContext
                 if (from is OverlayForm of && m.TryGetProperty("value", out var sz)) of.FitContent(sz.GetProperty("w").GetInt32(), sz.GetProperty("h").GetInt32());
                 return;
             case "stealth": SetStealth(B()); return;
+            case "showMain": ShowMain(); return;
             case "cinemaScreen": if (m.TryGetProperty("value", out var si)) Settings.CinemaScreen = si.GetInt32(); break;
             case "openCinema": OpenCinema(); return;
             case "closeCinema": _cinema?.Close(); return;

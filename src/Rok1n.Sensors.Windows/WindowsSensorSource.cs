@@ -27,6 +27,7 @@ public sealed class WindowsSensorSource : ISensorSource
     private ProcessSampler? _procs;
     private PresentMonReader? _pm;
     private (int pid, string name, DateTime seen)? _lastGame;
+    private DateTime _pmRestart = DateTime.UtcNow;
     private readonly GameDetector _games = new();
     private bool _elevated;
 
@@ -53,11 +54,14 @@ public sealed class WindowsSensorSource : ISensorSource
         Log.Info($"Adminrechte: {(_elevated ? "ja" : "nein")} · PawnIO installiert: {(SystemInfoReader.PawnIoInstalled() ? "ja" : "nein")}");
         void Step(string name, Action a)
         {
-            InitStage = name;
+            if (!name.EndsWith("(parallel)")) InitStage = name;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try { a(); Log.Info($"{name}: fertig in {sw.Elapsed.TotalSeconds:0.0} s"); }
             catch (Exception ex) { Log.Error($"{name}: fehlgeschlagen nach {sw.Elapsed.TotalSeconds:0.0} s", ex); }
         }
+        // Der erste Zugriff auf Windows-Leistungsindikatoren dauert einige Sekunden (Windows lädt die Zählerbibliotheken).
+        // Er läuft deshalb parallel zu LibreHardwareMonitor; beide Objekte sind voneinander unabhängig.
+        var perfTask = Task.Run(() => Step("Windows-Leistungsindikatoren (parallel)", () => _perf = new PerfCounters()));
         Step("LibreHardwareMonitor (Sensorchips, Laufwerke)", () =>
         {
             _lhm = new LhmReader();
@@ -66,13 +70,34 @@ public sealed class WindowsSensorSource : ISensorSource
             else Log.Info("LibreHardwareMonitor-Hardware: " + string.Join(", ", _lhm.Hardware.Select(h => $"{h.HardwareType}={h.Name}")));
         });
         Step("NVIDIA NVML", () => { _nvml = new Nvml(); Log.Info(_nvml.Available ? $"NVML aktiv, Treiber {_nvml.DriverVersion}" : "NVML nicht verfügbar: " + _nvml.Error); });
-        Step("Windows-Leistungsindikatoren", () => _perf = new PerfCounters());
+        if (!perfTask.Wait(TimeSpan.FromSeconds(30))) Log.Warn("Windows-Leistungsindikatoren antworten nicht – Start ohne sie, Werte folgen später");
         Step("Netzwerk", () => _net = new NetworkReader(settings.PingTarget));
         Step("Prozesse und GPU-Engine-Zähler", () => _procs = new ProcessSampler());
         Step("PresentMon", () => { _pm = new PresentMonReader(settings.Gaming.PresentMonPath); Log.Info(_pm.Running ? $"PresentMon läuft: {_pm.ExePath}" : "PresentMon nicht aktiv: " + _pm.Error); });
         Step("Systeminformationen (WMI)", RefreshStatic);
         InitStage = null;
     }
+
+    /// <summary>
+    /// WMI- und Laufwerksabfragen können blockieren (schlafende Festplatten, Kartenleser, Netzlaufwerke).
+    /// Sie laufen deshalb im Hintergrund; der Messtakt verwendet bis dahin die letzten Werte.
+    /// </summary>
+    private Task? _bgRefresh;
+    private void RefreshInBackground(bool full)
+    {
+        if (_bgRefresh is { IsCompleted: false }) return;
+        _bgRefresh = Task.Run(() =>
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try { if (full) RefreshStatic(); else RefreshDisks(); }
+            catch (Exception ex) { Log.Error(full ? "Systeminformationen (WMI) fehlgeschlagen" : "Laufwerksabfrage fehlgeschlagen", ex, full ? "static" : "disks"); }
+            if (sw.Elapsed.TotalSeconds > 2) Log.Warn($"{(full ? "Systeminformationen (WMI)" : "Laufwerksabfrage")} dauerte {sw.Elapsed.TotalSeconds:0.0} s (im Hintergrund, Messtakt nicht blockiert)");
+        });
+    }
+
+    private readonly Dictionary<string, (double last, double max)> _timings = new();
+    /// <summary>Dauer der Teilbereiche der letzten Messung und Maximum seit Start (ms) – für Diagnose.</summary>
+    public IReadOnlyDictionary<string, (double last, double max)>? Timings { get { lock (_timings) return new Dictionary<string, (double, double)>(_timings); } }
 
     private void RefreshStatic()
     {
@@ -108,16 +133,20 @@ public sealed class WindowsSensorSource : ISensorSource
         // kommen alle anderen Werte trotzdem an. Fehler landen im Protokoll und in den Hinweisen.
         T? Safe<T>(string area, Func<T?> f)
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             try { return f(); }
             catch (Exception ex) { errors.Add($"{area}: {ex.GetType().Name}: {ex.Message}"); Log.Error($"Messung {area} fehlgeschlagen", ex, area); return default; }
+            finally
+            {
+                var ms = sw.Elapsed.TotalMilliseconds;
+                lock (_timings) _timings[area] = (Math.Round(ms, 1), Math.Round(Math.Max(ms, _timings.GetValueOrDefault(area).max), 1));
+                if (ms > 1500) Log.Warn($"Teilbereich {area} dauerte {ms / 1000:0.0} s", $"slow|{area}");
+            }
         }
         void Guard(string area, Action a) => Safe<object>(area, () => { a(); return null; });
 
-        Guard("Systeminfo", () =>
-        {
-            if (o.IncludeStatic) RefreshStatic();
-            else if (DateTime.UtcNow - _lastDiskRefresh > TimeSpan.FromSeconds(30)) RefreshDisks();
-        });
+        if (o.IncludeStatic) RefreshInBackground(true);
+        else if (DateTime.UtcNow - _lastDiskRefresh > TimeSpan.FromSeconds(30)) { _lastDiskRefresh = DateTime.UtcNow; RefreshInBackground(false); }
         Guard("LibreHardwareMonitor", () => _lhm?.Update());
         var cpuPerf = Safe("CPU-Leistungsindikatoren", () => _perf?.ReadCpu());
         var nv = Safe("NVML", () => _nvml is { Available: true } ? _nvml.Read() : null) ?? [];
@@ -267,6 +296,15 @@ public sealed class WindowsSensorSource : ISensorSource
         GameCandidate? game = null;
         var frames = Safe("Spielerkennung/PresentMon", () =>
         {
+            // PresentMon kann beendet werden (Ruhezustand, ETW-Sitzung von anderem Tool übernommen) → automatisch neu starten,
+            // höchstens alle 30 s und nicht bei fehlender Berechtigung (das ändert sich ohne Neustart nicht).
+            if (_pm is { Running: false, PermissionDenied: false, ExePath: not null } && DateTime.UtcNow - _pmRestart > TimeSpan.FromSeconds(30))
+            {
+                _pmRestart = DateTime.UtcNow;
+                _pm.Dispose();
+                _pm = new PresentMonReader(_settings.Gaming.PresentMonPath);
+                Log.Info(_pm.Running ? "PresentMon neu gestartet" : "PresentMon-Neustart fehlgeschlagen: " + _pm.Error);
+            }
             var gpuByPid = _procs?.LastGpuByPid ?? new Dictionary<int, double>();
             game = _games.Detect(_settings.Gaming, _pm?.Running == true ? _pm : null, gpuByPid);
             FrameInfo frames;

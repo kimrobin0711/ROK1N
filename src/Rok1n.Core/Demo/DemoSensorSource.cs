@@ -13,6 +13,9 @@ public sealed class DemoSensorSource : ISensorSource
     public string Name => "Demo (simulierte Daten)";
     public bool IsDemo => true;
     private readonly Queue<double> _demoFrames = new();
+    private (double last, double max) _timing;
+    /// <summary>Echte Laufzeit der Simulation (für die Diagnose-Tabelle).</summary>
+    public IReadOnlyDictionary<string, (double last, double max)>? Timings => new Dictionary<string, (double, double)> { ["Demo-Simulation"] = _timing };
     public event EventHandler<string>? HardwareChanged { add { } remove { } }
 
     private readonly Random _rng;
@@ -46,6 +49,15 @@ public sealed class DemoSensorSource : ISensorSource
     }
 
     public SensorFrame Collect(CollectOptions o)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var f = CollectCore(o);
+        var ms = Math.Round(sw.Elapsed.TotalMilliseconds, 2);
+        _timing = (ms, Math.Max(ms, _timing.max));
+        return f;
+    }
+
+    private SensorFrame CollectCore(CollectOptions o)
     {
         var now = DateTimeOffset.UtcNow;
         var t = (now - _start).TotalSeconds;
