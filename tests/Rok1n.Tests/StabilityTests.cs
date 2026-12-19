@@ -103,3 +103,16 @@ public class StabilityTests(Xunit.Abstractions.ITestOutputHelper output) : IDisp
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
     }
 }
+
+public class PowerEventTests
+{
+    [Fact]
+    public void Measurements_spanning_standby_are_recognized()
+    {
+        var start = DateTime.UtcNow;
+        Assert.False(PowerEvents.SpannedSleep(start.AddSeconds(1)));
+        PowerEvents.Suspended();
+        Assert.True(PowerEvents.SpannedSleep(start));
+        Assert.False(PowerEvents.SpannedSleep(DateTime.UtcNow.AddSeconds(1)));
+    }
+}

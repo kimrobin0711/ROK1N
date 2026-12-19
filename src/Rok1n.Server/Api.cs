@@ -72,7 +72,7 @@ internal static class Api
             app = "RØK1N // SYSTEM CONTROL", version = Version, demo = h.Engine.IsDemo, source = h.Engine.SourceName,
             systemId = h.Store.Settings.SystemId, systemName = h.Store.Settings.SystemName,
             principal = ctx.Items["principal"]?.ToString(), port = h.Port,
-            lan = new { enabled = h.Store.Settings.NetworkAccess.LanEnabled, bound = h.LanBound, error = h.LanError, addresses = Rok1nHost.LanAddresses(), pairing = h.Auth.PairingActive },
+            lan = new { enabled = h.Store.Settings.NetworkAccess.LanEnabled, bound = h.LanBound, error = h.LanError, addresses = Rok1nHost.LanAddresses(), pairing = h.Auth.PairingActive, firewall = h.FirewallNote, firewallManaged = h.FirewallManaged },
             capabilities = h.Engine.Latest?.Capabilities, dataDirectory = IsLocal(ctx) ? h.Store.DataDirectory : null,
             historyBytes = h.History.DatabaseBytes(), clients = h.Hub.Count, intervalMs = h.Engine.CurrentIntervalMs(),
             engine = new

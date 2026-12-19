@@ -21,6 +21,10 @@ public sealed class Rok1nSettings
     public string LocalToken { get; set; } = "";
     /// <summary>Frontend-Einstellungen (Theme, OLED, Layouts …) als freies JSON – vom UI verwaltet.</summary>
     public System.Text.Json.Nodes.JsonObject Ui { get; set; } = new();
+    /// <summary>Expertenmodus Lüfter – standardmäßig aus.</summary>
+    public Rok1n.Core.Fans.FanExpertSettings FanExpert { get; set; } = new();
+    /// <summary>AMBIENT STUDIO – Lichtsteuerung, standardmäßig aus.</summary>
+    public Rok1n.Core.Rgb.AmbientSettings Ambient { get; set; } = new();
 }
 
 public sealed class PollingSettings

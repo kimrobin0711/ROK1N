@@ -98,13 +98,26 @@ public sealed class StealthForm : WebForm
     private void Save() { _app.Settings.Stealth = new WindowBounds { X = Left, Y = Top, W = Width, H = Height }; _app.Settings.Save(); }
 }
 
-/// <summary>Cinema-Modus: rahmenloses Vollbild auf dem gewählten Monitor (z. B. Zweitbildschirm). Esc schließt.</summary>
+/// <summary>Immersive Mode: randloses Vollbild ohne Titelleiste und Taskleiste auf dem gewählten Monitor. Esc schließt (die Web-Oberfläche fängt Esc ab, wenn ein Dialog offen ist).</summary>
 public sealed class CinemaForm : WebForm
 {
-    public CinemaForm(DesktopApp app, Screen screen) : base(app, WebFormKind.Cinema, "/cinema")
+    public CinemaForm(DesktopApp app, Screen screen) : base(app, WebFormKind.Cinema, "/immersive?window=1")
     {
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = screen.Bounds; KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
-        Web.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+    }
+}
+
+/// <summary>
+/// Sensor-Panel: die Overlay-Tabelle randlos und bildschirmfüllend auf einem eigenen (z. B. hochkant gedrehten) Monitor.
+/// Kein Klick-Durchlass, kein Topmost – es ist ein normales Fenster auf dem Zweitbildschirm. Esc schließt.
+/// </summary>
+public sealed class PanelForm : WebForm
+{
+    public PanelForm(DesktopApp app, Screen screen) : base(app, WebFormKind.Panel, "/panel")
+    {
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = screen.Bounds; KeyPreview = true;
+        ShowInTaskbar = false;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
 }

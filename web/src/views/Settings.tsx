@@ -1,4 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { MODE_LABEL, type CockpitMode } from '../lib/cockpit';
+import { WIDGETS } from '../widgets/registry';
+import { OVERLAY_ITEMS } from './Overlay';
 import qrcode from 'qrcode-generator';
 import { api } from '../lib/api';
 import { store, useSnapshot, useStore } from '../lib/store';
@@ -10,6 +13,7 @@ import { renderStats } from '../lib/anim';
 import { bytes, dateTime, num } from '../lib/format';
 import { Seg, Switch } from '../components/Hud';
 import { sfx } from '../lib/sound';
+import { FanExpertSection } from './FanExpert';
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return <div className="set-row"><div><div>{label}</div>{hint && <small className="dim">{hint}</small>}</div><div className="set-ctl">{children}</div></div>;
@@ -108,7 +112,7 @@ function Pairing() {
   if (!local) return <p className="dim">Netzwerkfreigabe und Gerätekopplung lassen sich nur direkt am PC verwalten.</p>;
   return (
     <>
-      <Row label="LAN-Zugriff (Smartphone, weitere PCs)" hint={<>Standardmäßig aus: Dann lauscht RØK1N nur auf 127.0.0.1. Ist der Zugriff an, akzeptiert RØK1N nur gekoppelte Geräte mit eigenem Token. Port {ss?.networkAccess.port}{lan?.bound ? ' · aktiv' : ''}{lan?.error ? ` · ${lan.error}` : ''}</>}>
+      <Row label="LAN-Zugriff (Smartphone, weitere PCs)" hint={<>Standardmäßig aus: Dann lauscht RØK1N nur auf 127.0.0.1. Ist der Zugriff an, akzeptiert RØK1N nur gekoppelte Geräte mit eigenem Token. Port {ss?.networkAccess.port}{lan?.bound ? ' · aktiv' : ''}{lan?.error ? ` · ${lan.error}` : ''}{lan?.bound && lan.firewallManaged && !lan.firewall ? ' · Firewall-Regel für private Netzwerke gesetzt' : ''}{lan?.firewall ? ` · ${lan.firewall}` : ''}</>}>
         <Switch on={!!ss?.networkAccess.lanEnabled} onChange={toggleLan} label="LAN-Zugriff" />{busy && <span className="dim">Neustart …</span>}
       </Row>
       {ss?.networkAccess.lanEnabled && lan?.bound && (
@@ -155,11 +159,21 @@ export function SettingsView() {
   const setTh = (k: keyof Thresholds) => (v: number) => save({ thresholds: { ...th, [k]: v } });
   const self = st.snapshot?.self; const caps = st.snapshot?.capabilities;
   const local = st.status?.principal === 'Local';
+  // Versteckter Schalter: 7× auf die Versionsnummer tippen. Ist der Expertenmodus schon an, bleibt der Bereich sichtbar.
+  const [expert, setExpert] = useState(() => { try { return sessionStorage.getItem('rok1n.expert') === '1'; } catch { return false; } });
+  const [taps, setTaps] = useState(0);
+  const fanOn = st.snapshot?.fanControl !== undefined && st.snapshot.fanControl.mode !== 'bios';
+  useEffect(() => { if (local) api.get<{ enabled: boolean }>('/api/fans').then(f => { if (f.enabled) setExpert(true); }, () => { }); }, [local]);
+  const tapVersion = () => {
+    const n = taps + 1; setTaps(n);
+    if (n >= 7 && !expert) { setExpert(true); try { sessionStorage.setItem('rok1n.expert', '1'); } catch { /* egal */ } sfx.confirm(); setTimeout(() => document.getElementById('fans')?.scrollIntoView({ behavior: 'smooth' }), 50); }
+  };
+  const showFans = local && (expert || fanOn);
 
   return (
     <div className="page settings">
       <h1>Optionen</h1>
-      <nav className="set-nav">{[['appearance', 'Darstellung'], ['oled', 'OLED-Schutz'], ['polling', 'Messung'], ['thresholds', 'Grenzwerte'], ['energy', 'Energie'], ['gaming', 'Gaming'], ['overlay', 'Overlay'], ['windows', 'Windows'], ['network', 'Mobile & Netzwerk'], ['history', 'Historie'], ['diag', 'Diagnose'], ['about', 'Über']].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
+      <nav className="set-nav">{[['appearance', 'Darstellung'], ['cockpit', 'Cockpit & Immersive'], ['oled', 'OLED-Schutz'], ['polling', 'Messung'], ['thresholds', 'Grenzwerte'], ['energy', 'Energie'], ['gaming', 'Gaming'], ['overlay', 'Overlay'], ['panel', 'Sensor-Panel'], ['windows', 'Windows'], ['network', 'Mobile & Netzwerk'], ['history', 'Historie'], ['diag', 'Diagnose'], ...(showFans ? [['fans', 'Expertenmodus']] : []), ['about', 'Über']].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
 
       <section id="appearance" className="section"><h2>Darstellung</h2>
         <div className="themes">{THEMES.map(t => <ThemeCard key={t.id} t={t} on={u.theme === t.id} />)}</div>
@@ -169,6 +183,39 @@ export function SettingsView() {
         <Row label="Effekte beim Spielen automatisch reduzieren" hint="Während einer erkannten Gaming-Session: 20 fps, weniger Partikel."><Switch on={u.reduceWhileGaming} onChange={v => ui.set({ reduceWhileGaming: v })} /></Row>
         <Row label="Startanimation" hint="Reaktor-Zündung beim Öffnen, einmal pro Sitzung. Ein Klick überspringt sie."><Switch on={u.bootAnimation} onChange={v => ui.set({ bootAnimation: v })} /></Row>
         <Row label="UI-Sounds" hint="Dezente, synthetisch erzeugte Klänge für Navigation und Warnungen."><Switch on={u.sounds} onChange={v => { ui.set({ sounds: v }); if (v) setTimeout(sfx.confirm, 50); }} />{u.sounds && <input type="range" min={0.05} max={1} step={0.05} value={u.soundVolume} onChange={e => ui.set({ soundVolume: +e.target.value })} aria-label="Lautstärke" />}</Row>
+      </section>
+
+
+      <section id="cockpit" className="section"><h2>Cockpit & Immersive</h2>
+        <p className="dim">Die Oberfläche passt ihre Atmosphäre an den gemessenen Systemzustand an. Ein Wechsel erfolgt erst, wenn ein Zustand einige Sekunden anliegt, und jeder Zustand bleibt mindestens die eingestellte Zeit (Warnungen und Spielstart ausgenommen).</p>
+        <Row label="Automatische Zustände" hint="Aus = immer Leerlauf-Darstellung."><Switch on={u.cockpit.auto} onChange={v => ui.set(c => ({ cockpit: { ...c.cockpit, auto: v } }))} /></Row>
+        <Row label="Zustände einzeln" hint="Gaming: bei erkannter Session · Workload: CPU oder GPU ab 45 % für 8 s · Thermal Alert: Messwert über der hardwareabhängigen Warnschwelle für 3 s.">
+          {(['gaming', 'workload', 'thermal'] as const).map(k => <label key={k} className="chk"><input type="checkbox" checked={u.cockpit[k]} onChange={e => ui.set(c => ({ cockpit: { ...c.cockpit, [k]: e.target.checked } }))} /> {MODE_LABEL[k]}</label>)}
+        </Row>
+        <Row label="Fester Zustand" hint="Überschreibt die Automatik (im Immersive Mode auch mit Taste M)."><select className="input" value={u.cockpit.manual ?? ''} onChange={e => ui.set(c => ({ cockpit: { ...c.cockpit, manual: (e.target.value || null) as CockpitMode | null } }))}><option value="">Automatisch</option>{(['idle', 'gaming', 'workload', 'thermal'] as CockpitMode[]).map(m => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}</select></Row>
+        <Row label="Mindestdauer je Zustand"><NumberField value={u.cockpit.minDwellSec} min={0} max={300} unit="s" width={64} onChange={v => ui.set(c => ({ cockpit: { ...c.cockpit, minDwellSec: v } }))} /></Row>
+        <Row label="Nachtmodus" hint="Stark gedimmt, weniger Bewegung, 24 fps."><Seg value={u.cockpit.night} onChange={v => ui.set(c => ({ cockpit: { ...c.cockpit, night: v } }))} options={[['off', 'Aus'], ['schedule', 'Zeitplan'], ['on', 'An']]} />
+          {u.cockpit.night === 'schedule' && <><input className="input" type="time" value={u.cockpit.nightFrom} onChange={e => ui.set(c => ({ cockpit: { ...c.cockpit, nightFrom: e.target.value } }))} /><span className="dim">bis</span><input className="input" type="time" value={u.cockpit.nightTo} onChange={e => ui.set(c => ({ cockpit: { ...c.cockpit, nightTo: e.target.value } }))} /></>}
+        </Row>
+        <Row label="Flügel beim Spielen/Workload umstellen" hint="Die äußeren Module wechseln je Zustand auf die unten gewählte Belegung."><Switch on={u.cockpit.adaptWidgets} onChange={v => ui.set(c => ({ cockpit: { ...c.cockpit, adaptWidgets: v } }))} /></Row>
+        <div className="wing-grid">
+          <span /><span className="dim">Links oben</span><span className="dim">Links unten</span><span className="dim">Rechts oben</span><span className="dim">Rechts unten</span>
+          {(['idle', 'gaming', 'workload'] as const).map(m => (
+            <Fragment key={m}>
+              <span>{MODE_LABEL[m]}</span>
+              {[0, 1].flatMap(side => [0, 1].map(slot => (
+                <select key={`${side}${slot}`} className="input" value={u.wings[m][side][slot] ?? ''} aria-label={`${MODE_LABEL[m]} ${side ? 'rechts' : 'links'} ${slot + 1}`}
+                  onChange={e => ui.set(c => { const w = structuredClone(c.wings); w[m][side][slot] = e.target.value; w[m][side] = w[m][side].filter(Boolean); return { wings: w }; })}>
+                  <option value="">– leer –</option>
+                  {WIDGETS.filter(w => !['core', 'cpu', 'gpu', 'gauge'].includes(w.type)).map(w => <option key={w.type} value={w.type}>{w.name}</option>)}
+                </select>
+              )))}
+            </Fragment>
+          ))}
+        </div>
+        <Row label="Immersive: Navigation ausblenden nach" hint="Mausbewegung blendet sie wieder ein."><NumberField value={u.immersive.navHideSec} step={0.5} min={1} max={30} unit="s" width={64} onChange={v => ui.set(c => ({ immersive: { ...c.immersive, navHideSec: v } }))} /></Row>
+        <Row label="Immersive: Startansicht"><Seg value={u.immersive.content} onChange={v => ui.set(c => ({ immersive: { ...c.immersive, content: v } }))} options={[['cockpit', 'Cockpit'], ['grid', 'Command (Widgets)']]} /></Row>
+        {desktop.available && d && <Row label="Beim Start im Immersive Mode öffnen" hint={`Randloses Vollbild auf dem gewählten Bildschirm (Windows → Bildschirm). Tastenkombination: ${d.hotkeys.cinema}.`}><Switch on={!!d.immersiveOnStart} onChange={v => desktop.send('immersiveOnStart', v)} /></Row>}
       </section>
 
       <section id="oled" className="section"><h2>OLED-Schutz</h2>
@@ -223,11 +270,13 @@ export function SettingsView() {
 
       <section id="overlay" className="section"><h2>Gaming-Overlay</h2>
         <p className="dim">Das Overlay ist ein eigenes, transparentes Fenster über dem Spiel. Es wird nichts in Spiele injiziert und kein Anti-Cheat-System berührt. Bei exklusivem Vollbild zeichnet Windows keine fremden Fenster darüber. Dann im Spiel „Randloses Fenster“ wählen oder die Stealth-Leiste auf einem zweiten Monitor bzw. das iPhone nutzen.</p>
-        <Row label="Stil"><Seg value={u.overlay.style} onChange={v => ui.set(c => ({ overlay: { ...c.overlay, style: v } }))} options={[['stack', 'Block'], ['bar', 'Leiste'], ['minimal', 'Minimal']]} /></Row>
+        <Row label="Stil"><Seg value={u.overlay.style} onChange={v => ui.set(c => ({ overlay: { ...c.overlay, style: v } }))} options={[['table', 'Tabelle'], ['stack', 'Block'], ['bar', 'Leiste'], ['minimal', 'Minimal']]} /></Row>
+        {u.overlay.style === 'table' && <Row label="Farben" hint="Klassisch: GPU grün, CPU rot, RAM blau, FPS orange."><Seg value={u.overlay.colors ?? 'classic'} onChange={v => ui.set(c => ({ overlay: { ...c.overlay, colors: v } }))} options={[['classic', 'Klassisch'], ['theme', 'Theme']]} /></Row>}
         <Row label="Größe"><input type="range" min={0.6} max={2} step={0.05} value={u.overlay.scale} onChange={e => ui.set(c => ({ overlay: { ...c.overlay, scale: +e.target.value } }))} /><span className="num">{Math.round(u.overlay.scale * 100)} %</span></Row>
         <Row label="Deckkraft"><input type="range" min={0.2} max={1} step={0.05} value={u.overlay.opacity} onChange={e => ui.set(c => ({ overlay: { ...c.overlay, opacity: +e.target.value } }))} /><span className="num">{Math.round(u.overlay.opacity * 100)} %</span></Row>
+        <Row label="Vorlage" hint="Übernimmt die Auswahl wie im bekannten Afterburner-Stil: Uhrzeit, GPU, CPU, RAM, FPS mit Verlauf."><button className="btn sm" onClick={() => ui.set(c => ({ overlay: { ...c.overlay, style: 'table', colors: 'classic', items: ['clock', 'gpuTemp', 'gpu', 'gpuClock', 'vram', 'vramClock', 'gpuFans', 'cpuTemp', 'cpu', 'cpuClock', 'cpuPower', 'ram', 'fps', 'frametime', 'ftGraph'] } }))}>Komplett-Tabelle</button></Row>
         <Row label="Anzeigen">
-          <div className="metric-pick">{([['fps', 'FPS'], ['low1', '1% Low'], ['frametime', 'Frametime'], ['cpu', 'CPU-Last'], ['gpu', 'GPU-Last'], ['cpuTemp', 'CPU °C'], ['gpuTemp', 'GPU °C'], ['ram', 'RAM'], ['vram', 'VRAM'], ['power', 'Leistung']] as [string, string][]).map(([k, l]) => {
+          <div className="metric-pick">{OVERLAY_ITEMS.map(({ key: k, pick: l }) => {
             const on = u.overlay.items.includes(k);
             return <button key={k} className={on ? 'on' : ''} onClick={() => ui.set(c => ({ overlay: { ...c.overlay, items: on ? c.overlay.items.filter(x => x !== k) : [...c.overlay.items, k] } }))}>{l}</button>;
           })}</div>
@@ -236,8 +285,21 @@ export function SettingsView() {
           <Row label="Overlay anzeigen" hint={`Tastenkombination: ${d.hotkeys.overlay}. Position: Overlay mit gedrückter Strg-Taste ziehen, solange „Klicks durchlassen“ aus ist.`}>
             <Switch on={d.overlayVisible} onChange={v => desktop.send('overlay', v)} /><span className="dim">Klicks durchlassen</span><Switch on={d.overlayClickThrough} onChange={v => desktop.send('overlayClickThrough', v)} />
           </Row>
-        ) : <p className="note">Im Browser kann das Overlay als Fenster unter <a href="/overlay" target="_blank" rel="noreferrer">/overlay</a> geöffnet werden. Die Desktop-App stellt es transparent und klick-durchlässig über das Spiel.</p>}
+        ) : <p className="note">Im Browser kann das Overlay als Fenster unter <a href="/overlay" target="_blank" rel="noreferrer">/overlay</a> geöffnet werden, das Sensor-Panel unter <a href="/panel" target="_blank" rel="noreferrer">/panel</a>. Die Desktop-App stellt es transparent und klick-durchlässig über das Spiel.</p>}
       </section>
+
+      {desktop.available && d && (
+        <section id="panel" className="section"><h2>Sensor-Panel</h2>
+          <p className="dim">Die Overlay-Tabelle bildschirmfüllend auf einem eigenen Monitor, zum Beispiel einem hochkant gedrehten. Werte und Farben wie oben beim Overlay. Die Schrift passt sich der Bildschirmgröße an. Esc schließt das Panel.</p>
+          <Row label="Sensor-Panel anzeigen" hint="Wird beim nächsten Start wieder geöffnet, wenn es beim Beenden offen war."><Switch on={!!d.panelVisible} onChange={v => desktop.send('panel', v)} /></Row>
+          <Row label="Bildschirm" hint="Automatisch: der erste hochkant gedrehte Monitor, sonst der letzte.">
+            <select className="input" value={d.panelScreen ?? -1} onChange={e => desktop.send('panelScreen', +e.target.value)}>
+              <option value={-1}>Automatisch</option>
+              {d.screens.map(sc => <option key={sc.index} value={sc.index}>{sc.name} – {sc.width}×{sc.height}{sc.height > sc.width ? ' (hochkant)' : ''}{sc.primary ? ' (primär)' : ''}</option>)}
+            </select>
+          </Row>
+        </section>
+      )}
 
       <section id="windows" className="section"><h2>Windows</h2>
         {desktop.available && d ? <>
@@ -245,12 +307,12 @@ export function SettingsView() {
           <Row label="Minimiert im Infobereich starten"><Switch on={d.startMinimized} onChange={v => desktop.send('startMinimized', v)} /></Row>
           <Row label="Immer im Vordergrund"><Switch on={d.alwaysOnTop} onChange={v => desktop.send('alwaysOnTop', v)} /></Row>
           <Row label="Windows-Benachrichtigungen bei Warnungen"><Switch on={d.notifications} onChange={v => desktop.send('notifications', v)} /></Row>
-          <Row label="Cinema-Modus auf Bildschirm">
+          <Row label="Immersive Mode auf Bildschirm">
             <select className="input" value={d.cinemaScreen} onChange={e => desktop.send('cinemaScreen', +e.target.value)}>{d.screens.map(s => <option key={s.index} value={s.index}>{s.name} – {s.width}×{s.height}{s.primary ? ' (primär)' : ''}</option>)}</select>
             <button className="btn sm" onClick={() => desktop.send('openCinema')}>Öffnen</button>
           </Row>
           <Row label="Stealth-Leiste"><Switch on={d.stealthVisible} onChange={v => desktop.send('stealth', v)} /></Row>
-          <Row label="Globale Tastenkombinationen" hint="Overlay · Hauptfenster · Stealth · Cinema"><code>{d.hotkeys.overlay}</code><code>{d.hotkeys.main}</code><code>{d.hotkeys.stealth}</code><code>{d.hotkeys.cinema}</code></Row>
+          <Row label="Globale Tastenkombinationen" hint="Overlay · Hauptfenster · Stealth · Immersive"><code>{d.hotkeys.overlay}</code><code>{d.hotkeys.main}</code><code>{d.hotkeys.stealth}</code><code>{d.hotkeys.cinema}</code></Row>
           <Row label="Erweiterte Sensoren" hint={d.elevated ? 'RØK1N läuft mit Administratorrechten.' : 'CPU-Temperaturen, Mainboard-Lüfter, Spannungen und PresentMon brauchen Adminrechte. RØK1N fragt sie nur an, wenn du das hier auslöst.'}>
             {d.elevated ? <span className="ok">Aktiv</span> : <button className="btn sm" onClick={() => desktop.send('restartElevated')}>Mit Adminrechten neu starten</button>}
           </Row>
@@ -298,9 +360,11 @@ export function SettingsView() {
         {caps?.notes.map(n => <div key={n} className="note" style={{ marginTop: 8 }}>{n}</div>)}
       </section>
 
+      {showFans && <section id="fans" className="section expert"><h2>Expertenmodus: Lüfter</h2><FanExpertSection /></section>}
+
       <section id="about" className="section"><h2>Über RØK1N</h2>
-        <p>RØK1N // SYSTEM CONTROL {st.status?.version} · {st.status?.source}</p>
-        <p className="dim small">Nur zur Überwachung: RØK1N ändert keine Spannungen, Taktraten, Lüfterkurven, BIOS-Einstellungen oder Power Limits. Alle Daten bleiben lokal.</p>
+        <p>RØK1N // SYSTEM CONTROL <span className="ver-tap" onClick={tapVersion}>{st.status?.version}</span> · {st.status?.source}</p>
+        <p className="dim small">Zur Überwachung: RØK1N ändert keine Spannungen, Taktraten, BIOS-Einstellungen oder Power Limits. Einzige Ausnahme sind Mainboard-Lüfter im ausdrücklich eingeschalteten Expertenmodus. Alle Daten bleiben lokal.</p>
         <p className="dim small">Enthaltene Komponenten: LibreHardwareMonitorLib (MPL-2.0), PresentMon (MIT, optional), React (MIT), Chakra Petch & Saira (SIL OFL 1.1), qrcode-generator (MIT), Microsoft.Data.Sqlite (MIT).</p>
       </section>
     </div>

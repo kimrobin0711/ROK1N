@@ -3,7 +3,7 @@
    Farben kommen ausschließlich aus Theme-Variablen (lib/themes.ts).
    ============================================================ */
 :root {
-  --bg: #000; --ink: #d5e4f0; --dim: #55697b; --line: #0e2230;
+  --bg: #000; --ink: #d5e4f0; --dim: #7B90A3; --line: #0e2230;
   --a1: #00e5ff; --a2: #2f6bff; --a3: #8a5cff; --hot: #ff2e88; --ok: #38f5b4;
   --glow: 1;
   --f-num: 'Chakra Petch', 'Bahnschrift', system-ui, sans-serif;
@@ -37,8 +37,8 @@ a { color: var(--a1); }
 .na { color: var(--dim); font-style: normal; }
 
 /* Mikro-Kennungen: technische Codes in kleinen Versalien – nur als echte Gerätekennung, nicht als Überschrift. */
-.code { font-family: var(--f-num); font-size: 10px; letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
-.lbl { font-size: 12px; color: var(--dim); }
+.code { font-family: var(--f-num); font-size: 10.5px; letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
+.lbl { font-size: 12.5px; color: var(--dim); }
 .unit { font-size: .55em; color: var(--dim); margin-left: .25em; font-family: var(--f-ui); font-weight: 500; letter-spacing: 0; }
 
 /* ---------- Hintergrund: Raster je Theme ---------- */
@@ -101,7 +101,14 @@ a { color: var(--a1); }
 .rail .foot { display: flex; flex-direction: column; gap: 2px; }
 
 /* ---------- HUD-Rahmen (Eckwinkel statt Karten) ---------- */
-.hud { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 14px 16px 12px; min-width: 0; min-height: 0; --acc: var(--a1); }
+.hud { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 14px 16px 12px; min-width: 0; min-height: 0; --acc: var(--a1);
+  /* Tiefe: leicht angehobene Fläche mit Lichtkante oben – bleibt auf OLED praktisch schwarz */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--acc) 5%, transparent), transparent 120px),
+    color-mix(in srgb, var(--line) 22%, #000);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--acc) 14%, transparent), 0 10px 30px -18px #000; }
+.hud.frameless { background: none; border: 0; box-shadow: none; }
 .hud > .corner { position: absolute; width: 12px; height: 12px; border-color: color-mix(in srgb, var(--acc) 55%, var(--line)); border-style: solid; border-width: 0; pointer-events: none; }
 .hud > .c-tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
 .hud > .c-tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
@@ -113,7 +120,7 @@ a { color: var(--a1); }
 [data-corner='fine'] .hud > .corner { width: 26px; height: 26px; border-color: color-mix(in srgb, var(--acc) 30%, var(--line)); }
 .hud .rail-line { position: absolute; left: 16px; right: 16px; top: 0; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 40%, transparent), transparent 60%); opacity: .6; }
 .hud header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; min-height: 18px; }
-.hud header h3 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--ink); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud header h3 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--ink); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud header .code { margin-left: auto; white-space: nowrap; }
 .hud .body { flex: 1; min-height: 0; position: relative; }
 .hud.frameless > .corner, .hud.frameless .rail-line { display: none; }
@@ -162,19 +169,30 @@ a { color: var(--a1); }
 .switch.on::after { transform: translateX(18px); background: var(--a1); box-shadow: 0 0 calc(8px * var(--glow)) var(--a1); }
 input[type='range'] { accent-color: var(--a1); }
 
-table.grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-table.grid th { text-align: left; font-weight: 500; color: var(--dim); padding: 6px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #000; z-index: 1; white-space: nowrap; }
-table.grid td { padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.grid th { text-align: left; font-weight: 500; color: var(--dim); padding: 8px 10px; font-size: 12.5px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #000; z-index: 1; white-space: nowrap; }
+table.grid td { padding: 7px 10px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
 table.grid td.r, table.grid th.r { text-align: right; }
 table.grid tr:hover td { background: color-mix(in srgb, var(--a1) 4%, transparent); }
 
-.empty { display: grid; place-items: center; height: 100%; text-align: center; color: var(--dim); padding: 16px; font-size: 13px; }
-.empty b { color: var(--ink); font-weight: 500; display: block; margin-bottom: 4px; }
+.empty { display: grid; place-items: center; height: 100%; text-align: center; color: var(--dim); padding: 16px; font-size: 14px; line-height: 1.5; }
+.empty > div { max-width: 46ch; }
+.empty b { color: var(--ink); font-weight: 600; font-size: 16px; display: block; margin-bottom: 6px; }
 
-.page { padding: 26px 32px 40px; max-width: 1680px; }
-.page h1 { font-family: var(--f-num); font-weight: 600; font-size: 28px; margin: 0 0 4px; letter-spacing: .02em; }
-.page > p.lead { color: var(--dim); margin: 0 0 24px; max-width: 76ch; }
-.page h2 { font-size: 16px; font-weight: 600; margin: 30px 0 12px; }
+.page { padding: 28px 36px 48px; max-width: 2400px; }
+/* Seitenraster: Hauptspalte + Seitenspalte, damit breite Bildschirme genutzt werden */
+.cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr); gap: 28px; align-items: start; }
+.cols-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px; align-items: start; }
+@media (max-width: 1280px) { .cols { grid-template-columns: 1fr; } }
+/* Fläche für Seiteninhalte – gleiche Tiefe wie die Dashboard-Panels */
+.panel { position: relative; padding: 18px 20px; background: linear-gradient(180deg, color-mix(in srgb, var(--a1) 4%, transparent), transparent 140px), color-mix(in srgb, var(--line) 22%, #000);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--a1) 12%, transparent); }
+.panel > h2:first-child, .panel > h3:first-child { margin-top: 0; }
+.panel + .panel { margin-top: 20px; }
+@media (min-width: 2400px) { body { font-size: 15px; } .page h1 { font-size: 32px; } }
+.page h1 { font-family: var(--f-num); font-weight: 600; font-size: 30px; margin: 0 0 4px; letter-spacing: .02em; }
+.page > p.lead { color: var(--dim); margin: 0 0 26px; max-width: 80ch; font-size: 15px; line-height: 1.55; }
+.page h2 { font-size: 17px; font-weight: 600; margin: 30px 0 14px; }
 .section { position: relative; padding: 18px 20px; margin-bottom: 18px; border-left: 1px solid var(--line); }
 .section::before { content: ''; position: absolute; left: -1px; top: 0; width: 1px; height: 36px; background: var(--a1); box-shadow: 0 0 calc(8px * var(--glow)) var(--a1); }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
@@ -189,3 +207,34 @@ table.grid tr:hover td { background: color-mix(in srgb, var(--a1) 4%, transparen
 @keyframes pulse-hot { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; } }
+
+/* ===================== OLED BLACK EDITION ===================== */
+/* Absolutes Schwarz; Instrumente schweben ohne Flächen, nur präzise Lichtkanten (Cyan) und Titan-Details. */
+[data-grid='fine'] .backdrop {
+  background-image: radial-gradient(color-mix(in srgb, var(--dim) 22%, transparent) .8px, transparent 1.1px);
+  background-size: 48px 48px; opacity: .35; mask-image: radial-gradient(ellipse 60% 70% at 50% 45%, #000 20%, transparent 90%);
+}
+[data-theme='oled'] body, [data-theme='oled'] .top, [data-theme='oled'] .rail { background: #000; }
+[data-theme='oled'] .top { border-bottom-color: #0C1116; }
+[data-theme='oled'] .rail { border-right-color: #0C1116; }
+[data-theme='oled'] .hud, [data-theme='oled'] .panel {
+  background: #000;
+  border: 0;
+  box-shadow: none;
+}
+/* Lichtkante: oben links nach rechts auslaufend, dazu eine feine Kante links */
+[data-theme='oled'] .hud .rail-line { left: 0; right: 0; height: 1px; opacity: 1;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 85%, transparent), color-mix(in srgb, var(--acc) 25%, transparent) 35%, transparent 75%); }
+[data-theme='oled'] .hud::before { content: ''; position: absolute; left: 0; top: 0; width: 1px; height: 46%; pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 65%, transparent), transparent); }
+/* Titan-Ecken unten rechts */
+[data-theme='oled'] .hud > .corner { border-color: color-mix(in srgb, var(--a2) 32%, transparent); width: 14px; height: 14px; }
+[data-theme='oled'] .hud > .c-tl, [data-theme='oled'] .hud > .c-tr, [data-theme='oled'] .hud > .c-bl { display: none; }
+[data-theme='oled'] .hud header h3 { font-weight: 500; letter-spacing: .04em; color: #DDE5EB; }
+[data-theme='oled'] .hud header .code { color: color-mix(in srgb, var(--a2) 70%, #000); letter-spacing: .22em; }
+[data-theme='oled'] .hud.frameless::before { display: none; }
+[data-theme='oled'] .bar { background: #0A0E12; }
+[data-theme='oled'] .ck-rib, [data-theme='oled'] .ck-rib-stats { border-top-color: #0D1318; }
+[data-theme='oled'] .ck-big { color: #FFFFFF; }
+[data-theme='oled'] .pill { border-color: #151C22; background: #000; }
+[data-theme='oled'] .imm-dock { background: #000; border-color: #141B21; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--a1) 30%, transparent); }

@@ -21,6 +21,9 @@ public sealed class WindowsSensorSource : ISensorSource
 
     private Rok1nSettings _settings = new();
     private LhmReader? _lhm;
+    private LhmFanHardware? _fans;
+    /// <summary>Steuerbare Mainboard-Lüfter – nur mit Adminrechten und geöffnetem LibreHardwareMonitor.</summary>
+    public Rok1n.Core.Fans.IFanHardware? FanHardware => _elevated && _lhm is { Opened: true } ? _fans ??= new LhmFanHardware(() => _lhm.Hardware) : null;
     private Nvml? _nvml;
     private PerfCounters? _perf;
     private NetworkReader? _net;
@@ -133,14 +136,15 @@ public sealed class WindowsSensorSource : ISensorSource
         // kommen alle anderen Werte trotzdem an. Fehler landen im Protokoll und in den Hinweisen.
         T? Safe<T>(string area, Func<T?> f)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = System.Diagnostics.Stopwatch.StartNew(); var started = DateTime.UtcNow;
             try { return f(); }
             catch (Exception ex) { errors.Add($"{area}: {ex.GetType().Name}: {ex.Message}"); Log.Error($"Messung {area} fehlgeschlagen", ex, area); return default; }
             finally
             {
                 var ms = sw.Elapsed.TotalMilliseconds;
-                lock (_timings) _timings[area] = (Math.Round(ms, 1), Math.Round(Math.Max(ms, _timings.GetValueOrDefault(area).max), 1));
-                if (ms > 1500) Log.Warn($"Teilbereich {area} dauerte {ms / 1000:0.0} s", $"slow|{area}");
+                if (PowerEvents.SpannedSleep(started)) ms = -1; // enthielte die Standby-Dauer → nicht werten
+                if (ms >= 0) lock (_timings) _timings[area] = (Math.Round(ms, 1), Math.Round(Math.Max(ms, _timings.GetValueOrDefault(area).max), 1));
+                if (ms > 1500 && !PowerEvents.SpannedSleep(started)) Log.Warn($"Teilbereich {area} dauerte {ms / 1000:0.0} s", $"slow|{area}");
             }
         }
         void Guard(string area, Action a) => Safe<object>(area, () => { a(); return null; });
@@ -222,8 +226,14 @@ public sealed class WindowsSensorSource : ISensorSource
                     gpus.Add(new GpuInfo { Id = $"gpu{gpus.Count}", Name = v.Name, Vendor = Vendor(v.Name), DriverVersion = v.DriverVersion,
                         MemoryTotalMb = v.VramMb, Load = procs is null ? null : null });
             for (int i = 0; i < gpus.Count; i++)
-                gpus[i] = gpus[i] with { DriverVersion = gpus[i].DriverVersion ?? _nvml?.DriverVersion ?? _videoCtrls.FirstOrDefault(v => Vendor(v.Name) == gpus[i].Vendor)?.DriverVersion };
-            return gpus;
+            {
+                var g = gpus[i];
+                // NVML-Treiberversion nur für NVIDIA-Karten – eine iGPU bekommt ihren eigenen Treiber aus WMI.
+                var driver = g.DriverVersion ?? (g.Vendor == "NVIDIA" ? _nvml?.DriverVersion : null)
+                             ?? _videoCtrls.FirstOrDefault(v => Vendor(v.Name) == g.Vendor)?.DriverVersion;
+                gpus[i] = g with { DriverVersion = driver, Integrated = GpuOrdering.IsIntegrated(g.Name, g.Vendor, g.MemoryTotalMb, g.Pcie is not null) };
+            }
+            return GpuOrdering.Order(gpus);
         }) ?? [];
 
         var memory = Safe("RAM", () =>

@@ -3,6 +3,7 @@ import { api } from './api';
 import { applyTheme, themeById } from './themes';
 import type { LayoutProfile } from '../widgets/layout';
 import { DEFAULT_PROFILES } from '../widgets/defaults';
+import { DEFAULT_COCKPIT, type CockpitConfig } from './cockpit';
 
 export interface UiSettings {
   theme: string;
@@ -16,20 +17,33 @@ export interface UiSettings {
   profiles: LayoutProfile[];
   activeProfile: string;
   screenBindings: Record<string, string>; // "5120x1440" → Profil-ID
-  overlay: { style: 'bar' | 'stack' | 'minimal'; scale: number; opacity: number; items: string[] };
+  overlay: { style: 'bar' | 'stack' | 'minimal' | 'table'; scale: number; opacity: number; items: string[]; colors?: 'classic' | 'theme' };
   stealth: { items: string[] };
   energyPeriod: 'day' | 'week' | 'month' | 'year';
   bootAnimation: boolean;
+  /** Dynamic Cockpit Engine: automatische Zustände, Nachtmodus */
+  cockpit: CockpitConfig;
+  /** Module der Cockpit-Flügel je Zustand (Widget-Typen aus der Registry) */
+  wings: { idle: [string[], string[]]; gaming: [string[], string[]]; workload: [string[], string[]] };
+  /** Immersive Mode: Navigation blendet sich nach n Sekunden ohne Mausbewegung aus */
+  immersive: { navHideSec: number; content: 'cockpit' | 'grid' };
 }
 
 export const DEFAULT_UI: UiSettings = {
   theme: 'rok1n', glow: 1, fpsCap: 60, effects: 'full', reduceWhileGaming: true, sounds: false, soundVolume: 0.35,
   oled: { pixelShift: true, shiftMinutes: 3, dimAfterMin: 10, dimLevel: 0.35, screensaverAfterMin: 30, hideStaticAfterMin: 0 },
   profiles: DEFAULT_PROFILES, activeProfile: 'auto', screenBindings: {},
-  overlay: { style: 'stack', scale: 1, opacity: 0.85, items: ['fps', 'low1', 'frametime', 'cpu', 'gpu', 'cpuTemp', 'gpuTemp', 'ram', 'vram', 'power'] },
+  overlay: { style: 'table', colors: 'classic', scale: 1, opacity: 0.85, items: ['clock', 'gpuTemp', 'gpu', 'gpuClock', 'vram', 'vramClock', 'gpuFans', 'cpuTemp', 'cpu', 'cpuClock', 'cpuPower', 'ram', 'fps', 'low1', 'frametime', 'ftGraph'] },
   stealth: { items: ['core', 'cpu', 'gpu', 'ram', 'net', 'fps', 'alerts'] },
   energyPeriod: 'day',
   bootAnimation: true,
+  cockpit: DEFAULT_COCKPIT,
+  wings: {
+    idle: [['ram', 'storage'], ['power', 'network']],
+    gaming: [['fps', 'session'], ['power', 'fans']],
+    workload: [['processes', 'ram'], ['power', 'storage']],
+  },
+  immersive: { navHideSec: 2.5, content: 'cockpit' },
 };
 
 const KEY = 'rok1n.ui.v1';
@@ -48,7 +62,8 @@ function load(): UiSettings {
 
 function merge(p: Partial<UiSettings>): UiSettings {
   const d = structuredClone(DEFAULT_UI);
-  const r = { ...d, ...p, oled: { ...d.oled, ...(p.oled ?? {}) }, overlay: { ...d.overlay, ...(p.overlay ?? {}) }, stealth: { ...d.stealth, ...(p.stealth ?? {}) } };
+  const r = { ...d, ...p, oled: { ...d.oled, ...(p.oled ?? {}) }, overlay: { ...d.overlay, ...(p.overlay ?? {}) }, stealth: { ...d.stealth, ...(p.stealth ?? {}) },
+    cockpit: { ...d.cockpit, ...(p.cockpit ?? {}) }, wings: { ...d.wings, ...(p.wings ?? {}) }, immersive: { ...d.immersive, ...(p.immersive ?? {}) } };
   if (!Array.isArray(r.profiles) || r.profiles.length === 0) r.profiles = d.profiles;
   // Neue Standardprofile ergänzen, ohne eigene zu überschreiben
   for (const def of d.profiles) if (!r.profiles.some(x => x.id === def.id)) r.profiles.push(def);

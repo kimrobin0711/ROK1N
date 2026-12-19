@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DetailDrawer } from '../components/DetailDrawer';
 import { WidgetGrid } from '../widgets/WidgetGrid';
 import { WIDGETS } from '../widgets/registry';
 import { addWidget, profileForAspect, validateProfile, type LayoutProfile } from '../widgets/layout';
@@ -6,8 +7,8 @@ import { DEFAULT_PROFILES } from '../widgets/defaults';
 import { screenKey, ui, useUi } from '../lib/ui';
 import { downloadText } from '../lib/api';
 import { Icon } from '../components/Icons';
-import { navigate } from '../lib/router';
 import { sfx } from '../lib/sound';
+import { enterImmersive } from './Immersive';
 
 export function useActiveProfile(): [LayoutProfile, (p: LayoutProfile) => void] {
   const u = useUi();
@@ -24,6 +25,8 @@ export function CommandCenter({ cinema = false }: { cinema?: boolean }) {
   const [profile, setProfile] = useActiveProfile();
   const [edit, setEdit] = useState(false);
   const [msg, setMsg] = useState<string>();
+  const [detail, setDetail] = useState<string | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
   useEffect(() => { if (msg) { const t = setTimeout(() => setMsg(undefined), 2600); return () => clearTimeout(t); } }, [msg]);
   const bound = u.screenBindings[screenKey()];
 
@@ -76,7 +79,8 @@ export function CommandCenter({ cinema = false }: { cinema?: boolean }) {
 
   return (
     <div className={`cc ${cinema ? 'cinema' : ''}`}>
-      <WidgetGrid profile={profile} edit={edit} onChange={setProfile} />
+      <WidgetGrid profile={profile} edit={edit} onChange={setProfile} onOpen={cinema ? undefined : t => { setDetail(t); sfx.nav(); }} />
+      <DetailDrawer type={detail} onClose={closeDetail} />
       {!cinema && (
         <div className={`cc-tools statics ${edit ? 'open' : ''}`}>
           <select className="input" value={u.screenBindings[screenKey()] ? profile.id : u.activeProfile} onChange={e => actions.select(e.target.value)} aria-label="Layout-Profil">
@@ -84,7 +88,7 @@ export function CommandCenter({ cinema = false }: { cinema?: boolean }) {
             {u.profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <button className={`btn sm ${edit ? 'primary' : 'ghost'}`} onClick={() => { setEdit(e => !e); sfx.toggle(!edit); }}><Icon.edit />{edit ? 'Fertig' : 'Anpassen'}</button>
-          <button className="btn sm ghost" onClick={() => { document.documentElement.requestFullscreen?.().catch(() => undefined); navigate('/cinema'); }} title="Vollbild ohne Navigation"><Icon.cinema />Cinema</button>
+          <button className="btn sm ghost" onClick={enterImmersive} title="Immersive Mode: Vollbild ohne Navigation (F11)"><Icon.cinema />Immersive</button>
         </div>
       )}
       {edit && (

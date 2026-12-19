@@ -5,6 +5,7 @@ export const Icon = {
   core: () => <svg viewBox="0 0 24 24" {...P}><circle cx="12" cy="12" r="3" /><path d="M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9" /><path d="M16.5 4.2 18 2M5.5 19.8 4 22" /></svg>,
   gaming: () => <svg viewBox="0 0 24 24" {...P}><path d="M3 8h18l-2 9h-4l-2-3h-2l-2 3H5z" /><path d="M7 11v3M5.5 12.5h3M16 11.5h.01M18 13.5h.01" /></svg>,
   lab: () => <svg viewBox="0 0 24 24" {...P}><path d="M4 4h16v16H4z" /><path d="M8 8h3v3H8zM13 8h3M13 11h3M8 14h8M8 17h5" /></svg>,
+  ambient: () => <svg viewBox="0 0 24 24" {...P}><circle cx="12" cy="12" r="3.2" /><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" /></svg>,
   thermal: () => <svg viewBox="0 0 24 24" {...P}><path d="M10 4h4v10a4 4 0 1 1-4 0z" /><path d="M12 9v7" /><path d="M17 6h3M17 10h3" /></svg>,
   energy: () => <svg viewBox="0 0 24 24" {...P}><path d="M13 2 5 13h6l-1 9 8-11h-6z" /></svg>,
   history: () => <svg viewBox="0 0 24 24" {...P}><path d="M3 20h18" /><path d="M5 16l4-5 4 3 6-8" /></svg>,

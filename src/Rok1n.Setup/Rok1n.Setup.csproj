@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>ROK1N-Setup</AssemblyName>
+    <RootNamespace>Rok1n.Setup</RootNamespace>
+    <ApplicationIcon>rok1n.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Eine einzige EXE: Laufzeit, Setup und das komplette RØK1N-Paket (payload.zip) -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>None</DebugType>
+    <!-- Steuerelemente werden nur im Code verwendet, nicht im Designer -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+    <!-- Pfad zum App-Paket; build.ps1 bzw. das Release-Skript übergibt ihn -->
+    <PayloadZip Condition="'$(PayloadZip)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\payload.zip</PayloadZip>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Rok1n.Core\Setup\InstallPayload.cs" Link="Core\InstallPayload.cs" />
+    <EmbeddedResource Include="rok1n.ico" LogicalName="rok1n.ico" />
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" Condition="Exists('$(PayloadZip)')" />
+  </ItemGroup>
+</Project>

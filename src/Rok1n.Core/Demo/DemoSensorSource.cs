@@ -12,6 +12,8 @@ public sealed class DemoSensorSource : ISensorSource
 {
     public string Name => "Demo (simulierte Daten)";
     public bool IsDemo => true;
+    private readonly DemoFanHardware _fans = new();
+    public Rok1n.Core.Fans.IFanHardware? FanHardware { get { _fans.CpuTemp = () => _cpuT; return _fans; } }
     private readonly Queue<double> _demoFrames = new();
     private (double last, double max) _timing;
     /// <summary>Echte Laufzeit der Simulation (für die Diagnose-Tabelle).</summary>

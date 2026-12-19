@@ -9,7 +9,7 @@ export interface DesktopState {
   stealthVisible: boolean; elevated: boolean; portable: boolean; notifications: boolean;
   hotkeys: { overlay: string; main: string; stealth: string; cinema: string };
   screens: { index: number; name: string; width: number; height: number; primary: boolean }[];
-  cinemaScreen: number; version: string;
+  cinemaScreen: number; version: string; immersiveOnStart?: boolean; panelScreen?: number; panelVisible?: boolean;
 }
 
 let state: DesktopState | undefined;

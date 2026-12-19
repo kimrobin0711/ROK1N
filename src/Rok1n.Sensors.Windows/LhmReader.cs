@@ -6,7 +6,7 @@ using Rok1n.Core.Sensors;
 namespace Rok1n.Sensors.Windows;
 
 /// <summary>
-/// Liest LibreHardwareMonitor ausschließlich lesend aus (ISensor.Control wird nie verwendet).
+/// Liest LibreHardwareMonitor aus. Schreibzugriffe (ISensor.Control) gibt es nur in LhmFanHardware für den Expertenmodus Lüfter.
 /// Ordnet die Sensoren anhand der LHM-Namenskonventionen den RØK1N-Modellen zu.
 /// </summary>
 internal sealed class LhmReader : IDisposable
@@ -35,12 +35,25 @@ internal sealed class LhmReader : IDisposable
         catch (Exception ex) { Error = ex.Message; }
     }
 
+    /// <summary>
+    /// RAM-Module (SPD über SMBus) und Laufwerke (SMART) sind langsame Busse und ändern ihre Temperatur nur langsam
+    /// → nur alle 5 s abfragen. Jede Komponente wird einzeln gemessen; über 1 s landet sie im Protokoll.
+    /// </summary>
     private sealed class UpdateVisitor : IVisitor
     {
+        public static readonly TimeSpan SlowInterval = TimeSpan.FromSeconds(5);
+        private readonly Dictionary<string, DateTime> _last = new();
         public void VisitComputer(IComputer computer) => computer.Traverse(this);
         public void VisitHardware(IHardware hardware)
         {
+            var slow = hardware.HardwareType is HardwareType.Storage || hardware.HardwareType is HardwareType.Memory && !hardware.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) && hardware.Sensors.Any(s => s.SensorType == SensorType.Temperature);
+            var key = hardware.Identifier.ToString();
+            if (slow && _last.TryGetValue(key, out var t) && DateTime.UtcNow - t < SlowInterval) return;
+            _last[key] = DateTime.UtcNow;
+            var sw = System.Diagnostics.Stopwatch.StartNew(); var started = DateTime.UtcNow;
             try { hardware.Update(); } catch { /* einzelne Geräte dürfen fehlschlagen */ }
+            if (sw.Elapsed.TotalSeconds > 1 && !Rok1n.Core.Util.PowerEvents.SpannedSleep(started))
+                Rok1n.Core.Util.Log.Warn($"LibreHardwareMonitor: {hardware.HardwareType} „{hardware.Name}“ brauchte {sw.Elapsed.TotalSeconds:0.0} s", $"lhm|{key}");
             foreach (var s in hardware.Sensors) s.ValuesTimeWindow = TimeSpan.Zero; // keine interne LHM-Historie → spart RAM
             foreach (var sub in hardware.SubHardware) sub.Accept(this);
         }

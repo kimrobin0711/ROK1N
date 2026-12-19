@@ -60,6 +60,7 @@ export function SystemsView() {
     <div className="page systems">
       <h1>Systeme</h1>
       <p className="lead">Überwache mehrere Windows-PCs gleichzeitig, etwa Gaming-PC, Arbeitsnotebook und Heimserver. Jedes System misst selbst und behält seine eigene Historie. Hier siehst du den Live-Zustand aller verbundenen Systeme.</p>
+      <div className={local ? 'cols' : undefined}>
       <div className="sys-grid">
         <SystemTile name={st.snapshot?.systemName ?? 'Dieses System'} state="online" s={st.snapshot} local />
         {remotes.map(r => (
@@ -69,22 +70,23 @@ export function SystemsView() {
       </div>
 
       {local && (
-        <div className="section" style={{ marginTop: 28, maxWidth: 900 }}>
-          <h2 style={{ marginTop: 0 }}>System hinzufügen</h2>
+        <aside className="panel">
+          <h2>Weiteres System hinzufügen</h2>
           <ol className="steps">
             <li>Auf dem anderen PC RØK1N (Desktop-App oder <code>ROK1N.Agent.exe --lan</code>) starten und unter Optionen → Mobile & Netzwerk den LAN-Zugriff aktivieren.</li>
             <li>Dort „Gerät koppeln“ wählen. Angezeigt werden die Adresse und ein Pairing-Code, der 10 Minuten gültig ist.</li>
             <li>Beides hier eintragen.</li>
           </ol>
-          <div className="cols" style={{ gridTemplateColumns: '1fr 1.4fr 1.4fr auto', alignItems: 'end' }}>
+          <div className="form-stack">
             <label className="field"><span>Name</span><input className="input" placeholder="Heimserver" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></label>
             <label className="field"><span>Adresse</span><input className="input" placeholder="http://192.168.1.20:47800" value={form.url} onChange={e => setForm(f => ({ ...f, url: e.target.value }))} /></label>
             <label className="field"><span>Pairing-Code</span><input className="input" value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value.trim() }))} /></label>
             <button className="btn primary" disabled={busy || !form.code || form.url.length < 10} onClick={add}>{busy ? 'Koppeln …' : 'System koppeln'}</button>
           </div>
           {err && <div className="note warn" style={{ marginTop: 12 }}>Kopplung fehlgeschlagen: {err}</div>}
-        </div>
+        </aside>
       )}
+      </div>
     </div>
   );
 }

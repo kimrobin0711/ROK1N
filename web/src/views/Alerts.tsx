@@ -19,7 +19,9 @@ export function AlertsView() {
     <div className="page alerts-page">
       <h1>Smart Alerts</h1>
       <p className="lead">Warnungen entstehen aus nachvollziehbaren Regeln und echten Messwerten. Ein Zustand muss mindestens {th.sustainSeconds} Sekunden anhalten, damit kurze Spitzen keinen Fehlalarm auslösen. Als „Hinweis“ markierte Meldungen sind Heuristiken und keine gesicherten Hardwarediagnosen.</p>
-      <h2>Aktiv</h2>
+      <div className="cols">
+      <div>
+      <h2 style={{ marginTop: 0 }}>Aktiv</h2>
       {active.length === 0 ? <div className="note">Keine aktive Warnung. Alle gewerteten Messwerte liegen im Rahmen.</div> : (
         <ul className="alerts big">{active.map(a => (
           <li key={a.id} data-sev={a.severity}>
@@ -27,6 +29,13 @@ export function AlertsView() {
             <p>{a.message}</p>
           </li>))}</ul>
       )}
+      <h2>Verlauf (seit App-Start)</h2>
+      {hist.length === 0 ? <p className="dim">Bisher keine Warnungen ausgelöst.</p> : (
+        <table className="grid"><thead><tr><th>Zeitpunkt</th><th>Stufe</th><th>Meldung</th><th>Details</th></tr></thead>
+          <tbody>{hist.map((a, i) => <tr key={i}><td>{dateTime(a.since)}</td><td className={a.severity === 'Critical' ? 'hot' : ''}>{SEV[a.severity]}{a.isHeuristic ? ' (Hinweis)' : ''}</td><td>{a.title}</td><td className="dim" style={{ whiteSpace: 'normal' }}>{a.message}</td></tr>)}</tbody></table>
+      )}
+      </div>
+      <aside className="panel">
       <h2>Regeln & Grenzwerte</h2>
       <table className="grid rules">
         <thead><tr><th>Regel</th><th>Auslöser</th><th>Art</th></tr></thead>
@@ -37,6 +46,7 @@ export function AlertsView() {
           <tr><td>RAM-Module</td><td>{num(th.ramTempWarn)}/{num(th.ramTempCritical)} °C</td><td>Messwert</td></tr>
           <tr><td>Laufwerkstemperatur</td><td>je Laufwerk dessen eigene Grenzen (NVMe), sonst {num(th.storageTempWarn)}/{num(th.storageTempCritical)} °C</td><td>Messwert</td></tr>
           <tr><td>Spannungswandler / Chipsatz</td><td>VRM {num(th.vrmTempWarn)}/{num(th.vrmTempCritical)} °C · Chipsatz {num(th.chipsetTempWarn)}/{num(th.chipsetTempCritical)} °C (als unbestätigt gekennzeichnete Werte ausgenommen)</td><td>Messwert</td></tr>
+          <tr><td>PCIe-Verbindung</td><td>Grafikkarte unter Last (≥ 50 %, Volllast-Takt) mit weniger Lanes oder niedrigerer Generation als möglich; Absenkung im Leerlauf wird ignoriert</td><td>Hinweis</td></tr>
           <tr><td>Thermal Throttling</td><td>Intel: Abstand zu TjMax ≤ 1 °C · NVIDIA: Drosselungsgrund thermisch/HW-Slowdown laut NVML</td><td>Messwert</td></tr>
           <tr><td>Arbeitsspeicher</td><td>{num(th.ramLoadWarn)} % / {num(th.ramLoadCritical)} % belegt</td><td>Messwert</td></tr>
           <tr><td>Freier Speicherplatz</td><td>unter {num(th.diskFreePercentWarn)} % / {num(th.diskFreePercentCritical)} % je Laufwerk</td><td>Messwert</td></tr>
@@ -47,11 +57,8 @@ export function AlertsView() {
         </tbody>
       </table>
       <button className="btn sm" style={{ marginTop: 12 }} onClick={() => navigate('/settings#thresholds')}>Grenzwerte anpassen</button>
-      <h2>Verlauf (seit App-Start)</h2>
-      {hist.length === 0 ? <p className="dim">Bisher keine Warnungen ausgelöst.</p> : (
-        <table className="grid"><thead><tr><th>Zeitpunkt</th><th>Stufe</th><th>Meldung</th><th>Details</th></tr></thead>
-          <tbody>{hist.map((a, i) => <tr key={i}><td>{dateTime(a.since)}</td><td className={a.severity === 'Critical' ? 'hot' : ''}>{SEV[a.severity]}{a.isHeuristic ? ' (Hinweis)' : ''}</td><td>{a.title}</td><td className="dim" style={{ whiteSpace: 'normal' }}>{a.message}</td></tr>)}</tbody></table>
-      )}
+      </aside>
+      </div>
     </div>
   );
 }

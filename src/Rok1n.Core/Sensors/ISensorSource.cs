@@ -34,6 +34,8 @@ public interface ISensorSource : IDisposable
     /// <summary>Dauer der Teilbereiche (letzte Messung / Maximum seit Start, ms) – für die Diagnose.</summary>
     IReadOnlyDictionary<string, (double last, double max)>? Timings => null;
     SensorFrame Collect(CollectOptions options);
+    /// <summary>Steuerbare Lüfteranschlüsse (nur Expertenmodus, nur mit Adminrechten). null = nicht verfügbar.</summary>
+    Rok1n.Core.Fans.IFanHardware? FanHardware => null;
     /// <summary>Wird ausgelöst, wenn sich die Hardware-Konfiguration ändert (z. B. USB-Laufwerk, neue GPU).</summary>
     event EventHandler<string>? HardwareChanged;
 }

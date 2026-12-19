@@ -25,6 +25,10 @@ public sealed class Rok1nHostOptions
     public Func<string, string>? Unprotect { get; init; }
     /// <summary>Port-Override (Tests). 0 = automatisch freien Port wählen.</summary>
     public int? PortOverride { get; init; }
+    /// <summary>Wird nach jedem (Neu-)Start des Webservers aufgerufen: (LAN gebunden, Port) → Hinweis zur Firewall oder null.</summary>
+    public Func<bool, int, string?>? OnLanChanged { get; init; }
+    /// <summary>Startet den Lüfter-Wächterprozess (Desktop-App): Markierungsdatei → gestartet. Ohne Wächter kein Expertenmodus auf echter Hardware.</summary>
+    public Func<string, bool>? StartFanWatchdog { get; init; }
 }
 
 /// <summary>
@@ -64,7 +68,68 @@ public sealed class Rok1nHost : IAsyncDisposable
         Auth = new AuthService(Store);
         Hub = new WebSocketHub(Engine, Json);
         Remotes = new RemoteSystemsService(Store, Hub, Json);
+        Engine.SnapshotReady += (_, _) =>
+        {
+            if (!_fansChecked) { _fansChecked = true; InitFans(); Ambient ??= new Rok1n.Core.Rgb.AmbientEngine(() => Store.Settings.Ambient, () => Engine.Latest, _o.DataDirectory, Engine.IsDemo); }
+            // Solange gesteuert wird: alle 5 s prüfen, ob der Wächter noch läuft (sonst neu starten, notfalls freigeben)
+            if (Fans is { Controlling: true } f && !Engine.IsDemo && _o.StartFanWatchdog is { } start && DateTime.UtcNow - _lastWatchdogCheck > TimeSpan.FromSeconds(5))
+            {
+                _lastWatchdogCheck = DateTime.UtcNow;
+                if (!start(f.MarkerPath)) f.ReleaseAll("Wächterprozess fehlt");
+            }
+        };
+        Rok1n.Core.Util.PowerEvents.Suspending += OnSuspend;
+        Rok1n.Core.Util.PowerEvents.Resuming += OnResume;
     }
+
+    // ---------- Expertenmodus Lüfter ----------
+    private bool _fansChecked;
+    private DateTime _lastWatchdogCheck;
+    public Rok1n.Core.Fans.FanControlService? Fans { get; private set; }
+    /// <summary>AMBIENT STUDIO – Licht-Engine (steuert Hardware nur nach ausdrücklichem Einschalten).</summary>
+    public Rok1n.Core.Rgb.AmbientEngine? Ambient { get; private set; }
+    public string FansDataMarker => Path.Combine(_o.DataDirectory, "fan-control.active");
+
+    /// <summary>Grund, warum der Expertenmodus nicht verfügbar ist (null = verfügbar).</summary>
+    public string? FansUnavailableReason =>
+        Fans is not null ? null
+        : !_fansChecked ? "Die Sensoren werden noch initialisiert."
+        : Engine.FanHardware is null && !Engine.IsDemo && File.Exists(FansDataMarker)
+            ? "Achtung: RØK1N wurde beendet, während es Lüfter gesteuert hat. Ohne Administratorrechte kann es sie nicht an das BIOS zurückgeben – bitte mit Adminrechten neu starten (oder Windows neu starten)."
+        : Engine.FanHardware is null ? (Engine.IsDemo ? "Keine Lüfteranschlüsse gefunden." : "Steuerbare Lüfter gibt es nur mit Administratorrechten und LibreHardwareMonitor (PawnIO).")
+        : "Der Expertenmodus braucht die Desktop-App (Wächterprozess). Im reinen Agent-Betrieb ist er gesperrt.";
+
+    private void InitFans()
+    {
+        try
+        {
+            var hw = Engine.FanHardware;
+            if (hw is null) return;
+            if (!Engine.IsDemo && _o.StartFanWatchdog is null) return;
+            // Im Demo-Modus liegt die Markierung woanders, damit sie nie einen echten Wächter auslöst
+            var fans = new Rok1n.Core.Fans.FanControlService(hw, Engine.IsDemo ? FansDataMarker + ".demo" : FansDataMarker);
+            fans.Activated += (_, _) =>
+            {
+                if (Engine.IsDemo) return;
+                _lastWatchdogCheck = DateTime.UtcNow;
+                if (!_o.StartFanWatchdog!(fans.MarkerPath)) { Rok1n.Core.Util.Log.Warn("Lüftersteuerung: Wächterprozess ließ sich nicht starten – Steuerung abgebrochen"); fans.ReleaseAll("kein Wächter"); }
+            };
+            Fans = fans;
+            Engine.Fans = fans;
+            var fx = Store.Settings.FanExpert;
+            if (fx.Enabled && fx.Active && fx.Curves.Count > 0)
+            {
+                var ch = fans.Channels();
+                var valid = fx.Curves.Where(c => ch.FirstOrDefault(x => x.Id == c.ChannelId) is { } k
+                    && Rok1n.Core.Fans.FanRules.Validate(c, k.Kind, Store.Settings.Thresholds).Count == 0).ToList();
+                if (valid.Count > 0) { fans.Apply(valid); Rok1n.Core.Util.Log.Info($"Lüftersteuerung: {valid.Count} gespeicherte Kurve(n) beim Start übernommen"); }
+            }
+        }
+        catch (Exception ex) { Rok1n.Core.Util.Log.Warn("Lüftersteuerung nicht verfügbar: " + ex.Message); }
+    }
+
+    private void OnSuspend(object? s, EventArgs e) { Fans?.Suspend(); Rok1n.Core.Util.Log.Info("Lüftersteuerung: Standby – an das BIOS zurückgegeben"); }
+    private void OnResume(object? s, EventArgs e) { Fans?.Resume(DateTimeOffset.UtcNow); Engine.Wake(); }
 
     public async Task StartAsync()
     {
@@ -73,6 +138,10 @@ public sealed class Rok1nHost : IAsyncDisposable
     }
 
     /// <summary>Neustart des Webservers (z. B. nach Aktivieren/Deaktivieren des LAN-Zugriffs). Die Messung läuft weiter.</summary>
+    /// <summary>Ergebnis der automatischen Firewall-Regel (Desktop-App), null = nichts zu melden.</summary>
+    public string? FirewallNote { get; private set; }
+    public bool FirewallManaged => _o.OnLanChanged is not null;
+
     public async Task RestartWebAsync()
     {
         if (_app is not null) { await _app.StopAsync(); await _app.DisposeAsync(); _app = null; }
@@ -97,6 +166,7 @@ public sealed class Rok1nHost : IAsyncDisposable
                     Port = port == 0 ? new Uri(_app.Urls.First()).Port : port;
                     LanBound = lan;
                     LanError = wantLan && !lan ? $"LAN-Bindung fehlgeschlagen: {last?.Message}" : null;
+                    try { FirewallNote = _o.OnLanChanged?.Invoke(lan, Port); } catch (Exception ex) { FirewallNote = "Firewall: " + ex.Message; }
                     return;
                 }
                 catch (Exception ex)
@@ -144,6 +214,8 @@ public sealed class Rok1nHost : IAsyncDisposable
         });
 
         Api.Map(app, this);
+        FanApi.Map(app, this);
+        AmbientApi.Map(app, this);
 
         var root = _o.WebRoot ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
         if (Directory.Exists(root))
@@ -192,6 +264,9 @@ public sealed class Rok1nHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_app is not null) { try { await _app.StopAsync(); } catch { } await _app.DisposeAsync(); }
+        Rok1n.Core.Util.PowerEvents.Suspending -= OnSuspend;
+        Rok1n.Core.Util.PowerEvents.Resuming -= OnResume;
+        try { Ambient?.Dispose(); } catch { }
         Remotes.Dispose();
         Engine.Dispose();
         History.Dispose();

@@ -247,3 +247,111 @@ public class EnergyRecordingTests : IDisposable
         Assert.Equal(0, b.MeasuredSeconds);    // Messwert nie verfügbar → unbekannt, nicht 0 Wh gemessen
     }
 }
+
+public class PcieAlertTests
+{
+    private static SensorFrame Gpu(int width, double load, double power, double clock) => new()
+    {
+        Gpus = [new GpuInfo { Id = "g", Name = "RTX 4070 SUPER", Load = load, Power = power, PowerLimit = 220, CoreClock = clock, Pcie = new PcieInfo(4, width, 4, 16) }]
+    };
+
+    [Fact]
+    public void Reduced_link_under_load_raises_hint_after_sustain_but_idle_does_not()
+    {
+        var engine = new Rok1n.Core.Alerts.AlertEngine(); var t = DateTimeOffset.UtcNow; var th = new ThresholdSettings();
+        IReadOnlyList<Alert> a = [];
+        for (int i = 0; i <= 10; i++) a = engine.Evaluate(new Rok1n.Core.Alerts.AlertContext(Gpu(1, 30, 30, 630), th, null, false), t.AddSeconds(i));
+        Assert.DoesNotContain(a, x => x.RuleKey == "pcie_link");            // Leerlauf: x1 ist normal
+        for (int i = 11; i <= 25; i++) a = engine.Evaluate(new Rok1n.Core.Alerts.AlertContext(Gpu(1, 80, 106, 2900), th, null, true), t.AddSeconds(i));
+        var hit = Assert.Single(a, x => x.RuleKey == "pcie_link");           // echter Fall: 80 %, 106 W, 2,9 GHz, x1
+        Assert.True(hit.IsHeuristic);
+    }
+}
+
+public class GpuOrderingTests
+{
+    [Theory]
+    [InlineData("AMD Radeon(TM) Graphics", "AMD", 1024, false, true)]
+    [InlineData("AMD Radeon 780M Graphics", "AMD", 512, false, true)]
+    [InlineData("AMD Radeon RX 7800 XT", "AMD", 16384, false, false)]
+    [InlineData("Intel(R) UHD Graphics 770", "Intel", 128, false, true)]
+    [InlineData("Intel(R) Arc(TM) A770 Graphics", "Intel", 16384, false, false)]
+    [InlineData("NVIDIA GeForce RTX 4070 SUPER", "NVIDIA", 12282, true, false)]
+    public void Erkennt_Prozessorgrafik(string name, string vendor, double vram, bool nvml, bool expected) =>
+        Assert.Equal(expected, GpuOrdering.IsIntegrated(name, vendor, vram, nvml));
+
+    [Fact]
+    public void Dedizierte_Karte_steht_vor_iGPU()
+    {
+        // Reihenfolge wie von LHM gemeldet, nachdem das BIOS-Update die iGPU aktiviert hat.
+        var gpus = new[]
+        {
+            new GpuInfo { Id = "gpu0", Name = "AMD Radeon(TM) Graphics", Vendor = "AMD", MemoryTotalMb = 1024, Integrated = true },
+            new GpuInfo { Id = "gpu1", Name = "NVIDIA GeForce RTX 4070 SUPER", Vendor = "NVIDIA", MemoryTotalMb = 12282 },
+        };
+        var o = GpuOrdering.Order(gpus);
+        Assert.Equal("NVIDIA GeForce RTX 4070 SUPER", o[0].Name);
+        Assert.Equal("gpu0", o[0].Id);
+        Assert.Equal("gpu1", o[1].Id);
+        Assert.True(o[1].Integrated);
+    }
+}
+
+public class InstallPayloadTests
+{
+    private static MemoryStream Zip(params (string name, string content)[] entries)
+    {
+        var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            foreach (var (n, c) in entries) { using var w = new StreamWriter(z.CreateEntry(n).Open()); w.Write(c); }
+        ms.Position = 0; return ms;
+    }
+
+    [Fact]
+    public void Entpackt_ohne_Wurzelordner_und_laesst_Benutzerdaten_unberuehrt()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rok1n-setup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "data"));
+        File.WriteAllText(Path.Combine(dir, "data", "settings.json"), "meins");
+        File.WriteAllText(Path.Combine(dir, "ROK1N.exe"), "alt");
+        Directory.CreateDirectory(Path.Combine(dir, "tools"));
+        File.WriteAllText(Path.Combine(dir, "tools", "PresentMon.exe"), "pm");
+        try
+        {
+            // Unveränderte Datei bleibt unangetastet, auch wenn sie gerade geöffnet ist (z. B. laufendes PresentMon)
+            using var locked = new FileStream(Path.Combine(dir, "tools", "PresentMon.exe"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            var (n, same) = Rok1n.Core.Setup.InstallPayload.Extract(Zip(("ROK1N/ROK1N.exe", "neu"), ("ROK1N/tools/PresentMon.exe", "pm"), ("ROK1N/data/settings.json", "fremd")), dir);
+            Assert.Equal(1, n);
+            Assert.Equal(1, same);
+            Assert.Equal("neu", File.ReadAllText(Path.Combine(dir, "ROK1N.exe")));
+            Assert.Equal("pm", File.ReadAllText(Path.Combine(dir, "tools", "PresentMon.exe")));
+            Assert.Equal("meins", File.ReadAllText(Path.Combine(dir, "data", "settings.json")));
+            Assert.Empty(Directory.GetFiles(dir, "*.setup-tmp", SearchOption.AllDirectories));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Lehnt_Pfade_ausserhalb_des_Ziels_ab()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rok1n-setup-" + Guid.NewGuid().ToString("N"));
+        try { Assert.Throws<InvalidDataException>(() => Rok1n.Core.Setup.InstallPayload.Extract(Zip(("a/../../boese.txt", "x"), ("b/ok.txt", "y")), dir)); }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Desktop_Einstellungen_werden_ergaenzt_nicht_ersetzt()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rok1n-setup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "desktop.json"), "{\"CinemaScreen\":1,\"PanelVisible\":false}");
+        try
+        {
+            Rok1n.Core.Setup.InstallPayload.MergeDesktopSettings(dir, new Dictionary<string, System.Text.Json.Nodes.JsonNode?> { ["PanelVisible"] = true });
+            var j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "desktop.json")))!;
+            Assert.Equal(1, (int)j["CinemaScreen"]!);
+            Assert.True((bool)j["PanelVisible"]!);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

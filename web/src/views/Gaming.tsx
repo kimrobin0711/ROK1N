@@ -77,7 +77,7 @@ export function GamingView() {
 
       <div className="g-chart">
         <Hud title="FPS-Verlauf" code="10 MIN · LÜCKE = KEINE FRAMES" extra={<span className="legend"><span><i style={{ background: theme.c.a1 }} />FPS</span><span><i style={{ background: theme.c.hot }} />1% Low</span></span>}>
-          <LiveChart series={[{ key: 'fps', color: theme.c.a1 }, { key: 'fps.low1', color: theme.c.hot, fill: false }]} windowSec={600} min={0} />
+          <LiveChart series={[{ key: 'fps', color: theme.c.a1 }, { key: 'fps.low1', color: theme.c.hot, fill: false }]} windowSec={600} min={0} emptyText="In den letzten 10 Minuten wurden keine Spiel-Frames gemessen." />
         </Hud>
       </div>
 

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { DetailDrawer } from '../components/DetailDrawer';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useStore } from '../lib/store';
 import { useThresholds } from '../lib/metrics';
 import { useUi } from '../lib/ui';
@@ -16,18 +17,23 @@ import { EnergyView } from './Energy';
 import { SystemsView } from './Systems';
 import { AlertsView } from './Alerts';
 import { HistoryView } from './History';
-import { ThermalView } from './Thermal';
 import { LabView } from './Lab';
 import { SettingsView } from './Settings';
+import { MobileRig } from './MobileRig';
 
 function MobileLive() {
   const st = useStore(); const s = st.snapshot;
   const th = useThresholds(); const theme = themeById(useUi().theme);
   const c = s?.cpu, g = s?.gpus[0], m = s?.memory, f = s?.frames;
   const d = bytesRate(s?.network?.downBps);
+  const [detail, setDetail] = useState<string | null>(null);
+  const close = useCallback(() => setDetail(null), []);
+  // Antippbare Instrumente → dieselbe Detailansicht wie am PC (als Vollbild)
+  const tap = (type: string, cls = '') => ({ role: 'button', tabIndex: 0, className: `m-tap ${cls}`, onClick: () => setDetail(type), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter') setDetail(type); } });
   return (
     <div className="m-live">
-      <div className="m-core">
+      <DetailDrawer type={detail} onClose={close} />
+      <div {...tap('core', 'm-core')}>
         <SystemCore compact />
         <div className="m-core-c"><b className="num">{s?.health?.score ?? DASH}</b><span>{s?.health?.grade}</span></div>
       </div>
@@ -40,24 +46,25 @@ function MobileLive() {
         </div>
       )}
       <div className="m-gauges">
-        <RadialGauge value={c?.packageTemp} min={20} max={105} label="CPU" unit="°C" warn={th.cpuTempWarn} crit={th.cpuTempCritical} sub={`${num(c?.load)} % Last`} compact />
-        <RadialGauge value={g?.temp} min={20} max={100} label="GPU" unit="°C" warn={th.gpuTempWarn} crit={th.gpuTempCritical} color="var(--a3)" sub={`${num(g?.load)} % Last`} compact />
+        <div {...tap('cpu')} aria-label="CPU-Details"><RadialGauge value={c?.packageTemp} min={20} max={105} label="CPU" unit="°C" warn={th.cpuTempWarn} crit={th.cpuTempCritical} sub={`${num(c?.load)} % Last`} compact /></div>
+        <div {...tap('gpu')} aria-label="GPU-Details"><RadialGauge value={g?.temp} min={20} max={100} label="GPU" unit="°C" warn={th.gpuTempWarn} crit={th.gpuTempCritical} color="var(--a3)" sub={`${num(g?.load)} % Last`} compact /></div>
       </div>
       <div className="m-rows">
-        <div><span>CPU</span><Bar value={c?.load} seg /><b className="num">{num(c?.load)}%</b></div>
-        <div><span>GPU</span><Bar value={g?.load} color="var(--a3)" seg /><b className="num">{num(g?.load)}%</b></div>
-        <div><span>RAM</span><Bar value={m?.load} color="var(--a2)" seg /><b className="num">{gb(m?.usedMb)}</b></div>
-        <div><span>VRAM</span><Bar value={g?.memoryLoad} color="var(--a3)" seg /><b className="num">{has(g?.memoryUsedMb) ? `${num(g!.memoryUsedMb! / 1024, 1)} GB` : DASH}</b></div>
-        <div><span>Leistung</span><Bar value={s?.power?.estimatedTotalW} max={th.powerWarnW} color="var(--a2)" seg /><b className="num">{has(s?.power?.estimatedTotalW) ? `≈${num(s!.power!.estimatedTotalW)} W` : DASH}</b></div>
-        <div><span>Netz</span><Bar value={s?.network?.downBps ? Math.log10(1 + s.network.downBps) : 0} max={9} seg /><b className="num">{d.v} {d.u}</b></div>
+        <div {...tap('cpu')}><span>CPU</span><Bar value={c?.load} seg /><b className="num">{num(c?.load)}%</b></div>
+        <div {...tap('gpu')}><span>GPU</span><Bar value={g?.load} color="var(--a3)" seg /><b className="num">{num(g?.load)}%</b></div>
+        <div {...tap('ram')}><span>RAM</span><Bar value={m?.load} color="var(--a2)" seg /><b className="num">{gb(m?.usedMb)}</b></div>
+        <div {...tap('gpu')}><span>VRAM</span><Bar value={g?.memoryLoad} color="var(--a3)" seg /><b className="num">{has(g?.memoryUsedMb) ? `${num(g!.memoryUsedMb! / 1024, 1)} GB` : DASH}</b></div>
+        <div {...tap('power')}><span>Leistung</span><Bar value={s?.power?.estimatedTotalW} max={th.powerWarnW} color="var(--a2)" seg /><b className="num">{has(s?.power?.estimatedTotalW) ? `≈${num(s!.power!.estimatedTotalW)} W` : DASH}</b></div>
+        <div {...tap('network')}><span>Netz</span><Bar value={s?.network?.downBps ? Math.log10(1 + s.network.downBps) : 0} max={9} seg /><b className="num">{d.v} {d.u}</b></div>
       </div>
+      <p className="m-tip dim">Tippe auf ein Instrument für Details.</p>
       <div className="m-chart"><LiveChart series={[{ key: 'cpu.temp', color: theme.c.a1 }, { key: 'gpu.temp', color: theme.c.a3, fill: false }]} windowSec={300} /></div>
       {(s?.alerts.length ?? 0) > 0 && <ul className="alerts">{s!.alerts.map(a => <li key={a.id} data-sev={a.severity}><b>{a.title}</b><p>{a.message}</p></li>)}</ul>}
     </div>
   );
 }
 
-const TABS: [string, string, () => ReactNode][] = [['/', 'Live', Icon.core], ['/gaming', 'Gaming', Icon.gaming], ['/energy', 'Energie', Icon.energy], ['/systems', 'Systeme', Icon.systems], ['/more', 'Mehr', Icon.more]];
+const TABS: [string, string, () => ReactNode][] = [['/', 'Live', Icon.core], ['/rig', 'Rig', Icon.thermal], ['/gaming', 'Gaming', Icon.gaming], ['/energy', 'Energie', Icon.energy], ['/more', 'Mehr', Icon.more]];
 
 export function MobileShell({ path }: { path: string }) {
   const st = useStore(); const s = st.snapshot;
@@ -65,15 +72,16 @@ export function MobileShell({ path }: { path: string }) {
     switch (path) {
       case '/gaming': return <div className="m-page"><GamingView /></div>;
       case '/energy': return <EnergyView />;
+      case '/rig': return <MobileRig />;
       case '/systems': return <SystemsView />;
       case '/alerts': return <AlertsView />;
       case '/history': return <HistoryView />;
-      case '/thermal': return <div className="m-page"><ThermalView /></div>;
+      case '/thermal': return <MobileRig />;
       case '/lab': return <LabView />;
       case '/settings': return <SettingsView />;
       case '/more': return (
         <div className="page m-more">
-          {[['/alerts', 'Warnungen', Icon.alerts], ['/history', 'Verlauf & Sessions', Icon.history], ['/thermal', 'Thermal Vision', Icon.thermal], ['/lab', 'Hardware Lab', Icon.lab], ['/settings', 'Optionen', Icon.settings]].map(([p, l, I]) => {
+          {[['/systems', 'Systeme', Icon.systems], ['/alerts', 'Warnungen', Icon.alerts], ['/history', 'Verlauf & Sessions', Icon.history], ['/lab', 'Hardware Lab', Icon.lab], ['/settings', 'Optionen', Icon.settings]].map(([p, l, I]) => {
             const C = I as () => ReactNode;
             return <button key={p as string} className="m-link" onClick={() => navigate(p as string)}><C /><span>{l as string}</span></button>;
           })}
@@ -82,7 +90,7 @@ export function MobileShell({ path }: { path: string }) {
       default: return <MobileLive />;
     }
   })();
-  const active = ['/alerts', '/history', '/thermal', '/lab', '/settings'].includes(path) ? '/more' : path;
+  const active = path === '/thermal' ? '/rig' : ['/systems', '/alerts', '/history', '/lab', '/settings'].includes(path) ? '/more' : path;
   return (
     <div className="m-shell">
       <header className="m-top">

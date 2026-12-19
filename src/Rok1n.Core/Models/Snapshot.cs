@@ -32,6 +32,8 @@ public sealed record SystemSnapshot
     public IReadOnlyList<ThresholdInfo> ThresholdSources { get; init; } = [];
     /// <summary>Auffällige oder unbestätigte Sensorwerte – werden angezeigt, aber nicht bewertet.</summary>
     public IReadOnlyList<SensorFlag> SensorFlags { get; init; } = [];
+    /// <summary>Expertenmodus Lüfter: Zustand, null = nicht verfügbar/aus.</summary>
+    public Rok1n.Core.Fans.FanControlStatus? FanControl { get; init; }
 }
 
 /// <summary>Herkunft eines Grenzwerts. Kind: hersteller | modul | laufwerk | sensor | richtwert | benutzer.</summary>
@@ -93,6 +95,8 @@ public sealed record GpuInfo
     public string? DriverVersion { get; init; }
     public bool? Throttling { get; init; }
     public string? ThrottleReason { get; init; }
+    /// <summary>Prozessorgrafik (iGPU). Dedizierte Karten stehen in der Liste immer vorn.</summary>
+    public bool Integrated { get; init; }
 }
 
 public sealed record PcieInfo(int? Generation, int? Width, int? MaxGeneration, int? MaxWidth);

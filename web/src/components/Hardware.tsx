@@ -136,7 +136,12 @@ export function GpuCard({ gpu }: { gpu?: GpuInfo }) {
   const load = has(gpu?.load) ? gpu!.load! / 100 : 0;
   const fw = 360 / nFans;
   const geo = Array.from({ length: nFans }, (_, i) => ({ cx: 20 + fw * i + fw / 2, cy: 78, r: Math.min(56, fw / 2 - 8) }));
-  const W = 400, H = 168;
+  const W = 400, H = 176;
+  // Kühlrippen sichtbar zwischen und neben den Lüftern (schematisch)
+  const finZones: [number, number][] = [];
+  let lastX = 14;
+  geo.forEach(({ cx, r }) => { if (cx - r - 8 - lastX > 6) finZones.push([lastX, cx - r - 8]); lastX = cx + r + 8; });
+  if (386 - lastX > 6) finZones.push([lastX, 386]);
 
   // Rotoren sind eigene HTML-Ebenen: Die Rotation läuft rein im Compositor (GPU), die Karte wird nicht neu gezeichnet.
   return (
@@ -146,7 +151,23 @@ export function GpuCard({ gpu }: { gpu?: GpuInfo }) {
           <defs>
             <linearGradient id="shroud" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={mix(theme.c.line, '#ffffff', 0.04)} /><stop offset="1" stopColor="#000" /></linearGradient>
           </defs>
+          {/* Backplate (leicht versetzt dahinter) */}
+          <path d="M16 12 L38 0 H380 L398 12 V132 L388 144 H28 L16 132 Z" fill="#000" stroke={theme.c.line} strokeWidth="1" />
+          {/* I/O-Blende mit Anschlüssen */}
+          <path d="M0 24 H6 V146 H0 Z" fill={mix(theme.c.line, '#ffffff', 0.06)} stroke={theme.c.dim} strokeOpacity=".5" strokeWidth=".6" />
+          {[40, 62, 84, 106].map(y => <rect key={y} x="1.5" y={y} width="3" height="14" rx="1" fill="#000" stroke={theme.c.dim} strokeOpacity=".5" strokeWidth=".5" />)}
           <path d="M8 18 L30 6 H372 L392 18 V138 L380 150 H20 L8 138 Z" fill="url(#shroud)" stroke={mix(tColor, theme.c.line, 0.45)} strokeWidth="1.2" style={{ transition: 'stroke 1s' }} />
+          {/* Kühlrippen */}
+          {finZones.map(([a, b], i) => (
+            <g key={i} stroke={mix(theme.c.dim, '#000', 0.25)} strokeWidth=".8">
+              {Array.from({ length: Math.floor((b - a) / 3.2) }, (_, k) => <line key={k} x1={a + 2 + k * 3.2} x2={a + 2 + k * 3.2} y1="30" y2="128" />)}
+            </g>
+          ))}
+          {/* Facetten der Abdeckung */}
+          <path d="M14 30 L30 16 H372 L386 30 M14 126 L26 140 H374 L386 126" fill="none" stroke={theme.c.dim} strokeOpacity=".28" strokeWidth=".8" />
+          {/* Stromanschluss (oben rechts) */}
+          <rect x="300" y="2" width="34" height="8" fill="#000" stroke={theme.c.dim} strokeOpacity=".6" strokeWidth=".7" />
+          {Array.from({ length: 6 }, (_, k) => <rect key={k} x={303 + k * 5} y="4" width="3" height="4" fill={theme.c.dim} opacity=".55" />)}
           <path d="M36 10 H200" stroke={tColor} strokeWidth="2" opacity={0.5 + load * 0.5} style={{ transition: 'stroke 1s, opacity 1s' }} />
           <path d="M210 10 H250 M258 10 H266" stroke={theme.c.dim} strokeWidth="2" />
           {geo.map(({ cx, cy, r }, i) => (
@@ -155,7 +176,10 @@ export function GpuCard({ gpu }: { gpu?: GpuInfo }) {
               <circle cx={cx} cy={cy} r={r + 2} fill="none" stroke={mix(tColor, theme.c.dim, 0.5)} strokeOpacity=".5" strokeDasharray="2 5" />
             </g>
           ))}
-          <path d="M70 150 V158 H190 V150 M198 150 V158 H260 V150" fill="none" stroke={theme.c.dim} strokeOpacity=".6" />
+          {/* PCIe-Kontakte mit Codierkerbe */}
+          <path d="M70 150 V160 H190 V150 M198 150 V160 H300 V150" fill="none" stroke={theme.c.dim} strokeOpacity=".6" />
+          {Array.from({ length: 46 }, (_, k) => { const x = 74 + k * 4.9; return x > 186 && x < 202 ? null : <rect key={k} x={x} y="152" width="2.4" height="7" fill="#c9a24a" opacity=".55" />; })}
+          <text x="392" y="172" textAnchor="end" fontSize="6.5" fill={theme.c.dim} fontFamily="var(--f-num)" opacity=".75">schematisch</text>
           <text x="384" y="144" textAnchor="end" fontSize="7" fill={theme.c.dim} fontFamily="var(--f-num)" letterSpacing="1.2">{(gpu?.vendor ?? 'GPU').toUpperCase()}</text>
         </svg>
         <div className="gpu-glow" style={{ background: tColor, opacity: (0.15 + load * 0.45) * theme.glow }} />
@@ -184,31 +208,62 @@ export function GpuCard({ gpu }: { gpu?: GpuInfo }) {
   );
 }
 
-/* ======================== RAM: Module mit Füllstand ======================== */
+/* ======================== RAM: DDR5-Module mit Einzelchips ======================== */
+/**
+ * DDR5-UDIMM schematisch: je Seite 8 DRAM-Bausteine, dazwischen PMIC (Spannungsregler auf dem Modul) und SPD-Hub
+ * mit Temperatursensor; Kontaktleiste mit Codierkerbe. Die Chips leuchten entsprechend der RAM-Belegung,
+ * die Modultemperatur steht oben (nur wenn gemessen).
+ */
 export function RamSticks({ mem }: { mem?: MemoryInfo }) {
   const theme = themeById(useUi().theme);
   const th = useThresholds();
   const mods = mem?.modules.length ? mem.modules : [{ slot: 'RAM', capacityMb: mem?.totalMb } as MemoryInfo['modules'][number]];
   const load = has(mem?.load) ? mem!.load! / 100 : 0;
   const color = has(mem?.load) && mem!.load! >= th.ramLoadCritical ? theme.c.hot : has(mem?.load) && mem!.load! >= th.ramLoadWarn ? mix(theme.c.a2, theme.c.hot, 0.5) : theme.c.a2;
-  const n = mods.length, W = 26, gap = 10, total = n * W + (n - 1) * gap;
+  const n = mods.length, W = 30, gap = 12, total = n * W + (n - 1) * gap;
+  const VW = Math.max(total + 8, 80), H = 172;
   return (
-    <svg viewBox={`0 0 ${Math.max(total + 8, 80)} 150`} className="ram-sticks" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`RAM ${num(mem?.load)} %`}>
+    <svg viewBox={`0 0 ${VW} ${H}`} className="ram-sticks" preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Arbeitsspeicher schematisch, ${num(mem?.load)} % belegt`}>
       {mods.map((m, i) => {
-        const x = 4 + i * (W + gap) + Math.max(0, (Math.max(total + 8, 80) - total - 8) / 2);
-        const fillH = 118 * load;
+        const x = 4 + i * (W + gap) + Math.max(0, (VW - total - 8) / 2);
+        const t = m.temp;
+        // Farbe erst ab der Warnschwelle – normale Werte neutral
+        const tc = has(t) && t >= th.ramTempCritical ? theme.c.hot : has(t) && t >= th.ramTempWarn ? '#ffb020' : theme.c.ink;
+        // 8 Chips: 4 oben, PMIC/SPD-Hub, 4 unten – Leuchten von unten nach oben gemäß Belegung
+        const chips = Array.from({ length: 8 }, (_, c) => ({ y: c < 4 ? 20 + c * 15 : 98 + (c - 4) * 15, lit: (7 - c + 0.5) / 8 <= load }));
         return (
           <g key={i}>
-            <path d={`M${x} 6 h${W} v136 h${-W * 0.42} v-4 h${-W * 0.16} v4 h${-W * 0.42} z`} fill="#000" stroke={theme.c.line} />
-            <rect x={x + 3} y={10 + 118 - fillH} width={W - 6} height={fillH} fill={color} opacity=".22" style={{ transition: 'all .8s' }} />
-            {Array.from({ length: 8 }, (_, c) => (
-              <rect key={c} x={x + 5} y={13 + c * 14.6} width={W - 10} height="10" fill={(c + 0.5) / 8 >= 1 - load ? color : theme.c.line}
-                opacity={(c + 0.5) / 8 >= 1 - load ? 0.85 : 1} style={{ transition: 'fill .6s' }} />
-            ))}
-            <text x={x + W / 2} y="148" textAnchor="middle" fontSize="6" fill={theme.c.dim} fontFamily="var(--f-num)">{m.slot.replace(/^DIMM\s*/i, '').slice(0, 6)}</text>
+            {has(t) && <text x={x + W / 2} y="8" textAnchor="middle" fontSize="7" fill={tc} fontFamily="var(--f-num)">{num(t)}°</text>}
+            <path d={`M${x} 12 h${W} v144 h${-W * 0.55} v-4 h${-W * 0.1} v4 h${-W * 0.35} z`} fill={mix(theme.c.line, '#000', 0.3)} stroke={theme.c.line} />
+            {chips.map((c, k) => <rect key={k} x={x + 5} y={c.y} width={W - 10} height="11" rx=".8" fill={c.lit ? color : '#000'} stroke={c.lit ? color : theme.c.line} strokeWidth=".6" opacity={c.lit ? 0.85 : 1} style={{ transition: 'fill .6s, stroke .6s' }} />)}
+            {/* PMIC und SPD-Hub */}
+            <rect x={x + 6} y="82" width="9" height="9" fill="#000" stroke={theme.c.dim} strokeOpacity=".7" strokeWidth=".6" />
+            <rect x={x + W - 12} y="84" width="6" height="5" fill="#000" stroke={has(t) ? tc : theme.c.dim} strokeOpacity=".8" strokeWidth=".6" />
+            {/* Kontaktleiste */}
+            {Array.from({ length: 12 }, (_, k) => <rect key={k} x={x + 2 + k * ((W - 4) / 12)} y="148" width={(W - 4) / 12 - 0.8} height="6" fill="#c9a24a" opacity=".5" />)}
+            <text x={x + W / 2} y="166" textAnchor="middle" fontSize="6.5" fill={theme.c.dim} fontFamily="var(--f-num)">{m.slot.replace(/^DIMM\s*/i, '').slice(0, 6)}</text>
           </g>
         );
       })}
+    </svg>
+  );
+}
+
+/* ======================== NVMe: M.2-2280-Modul ======================== */
+/** M.2-Laufwerk schematisch (Controller, NAND, M-Key-Kontakte). Rahmenfarbe = Temperatur, wenn gemessen. */
+export function NvmeDrive({ temp, warn, crit, active }: { temp?: number; warn: number; crit: number; active?: number }) {
+  const theme = themeById(useUi().theme);
+  const tc = heatColor(temp, warn, crit, theme.c.a2, theme.c.hot);
+  const act = has(active) ? Math.min(1, active / 40) : 0;
+  return (
+    <svg viewBox="0 0 120 30" className="nvme-vis" role="img" aria-label="NVMe-Laufwerk schematisch">
+      <path d="M8 3 H112 a3 3 0 0 1 0 6 V21 a3 3 0 0 1 0 6 H8 Z" fill={mix(theme.c.line, '#000', 0.2)} stroke={has(temp) ? tc : theme.c.line} strokeWidth=".8" />
+      {Array.from({ length: 9 }, (_, k) => <rect key={k} x="1" y={4 + k * 2.4} width="7" height="1.4" fill="#c9a24a" opacity=".55" />)}
+      <rect x="1" y="9.5" width="7" height="2.2" fill="#000" />
+      <rect x="16" y="8" width="16" height="14" fill="#000" stroke={theme.c.dim} strokeWidth=".6" />
+      <rect x="18" y="10" width="12" height="10" fill={theme.c.a1} opacity={0.08 + act * 0.6} style={{ transition: 'opacity .4s' }} />
+      {[40, 66].map(xx => <rect key={xx} x={xx} y="7" width="22" height="16" fill="#000" stroke={theme.c.dim} strokeOpacity=".7" strokeWidth=".6" />)}
+      <circle cx="113" cy="15" r="2.4" fill="#000" stroke={theme.c.dim} strokeWidth=".6" />
     </svg>
   );
 }

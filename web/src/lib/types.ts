@@ -14,7 +14,7 @@ export interface GpuInfo {
   memoryLoad?: number; memoryUsedMb?: number; memoryTotalMb?: number; coreClock?: number; memoryClock?: number;
   power?: number; powerLimit?: number; voltage?: number; fans: FanInfo[]; encoderLoad?: number; decoderLoad?: number;
   pcie?: { generation?: number; width?: number; maxGeneration?: number; maxWidth?: number }; driverVersion?: string;
-  throttling?: boolean; throttleReason?: string;
+  throttling?: boolean; throttleReason?: string; integrated?: boolean;
 }
 export interface MemoryModule { slot: string; manufacturer?: string; partNumber?: string; capacityMb?: number; speedMhz?: number; configuredSpeedMhz?: number; temp?: number }
 export interface MemoryInfo {
@@ -69,6 +69,7 @@ export interface Snapshot {
   frames?: FrameInfo; os?: OsInfo; processes?: ProcessInfo; power?: PowerInfo; health?: HealthReport; alerts: Alert[];
   activeSession?: GameSessionInfo; self?: SelfStats; capabilities: Capabilities;
   thresholds?: import('./metrics').Thresholds; thresholdSources: ThresholdInfo[]; sensorFlags: SensorFlag[];
+  fanControl?: FanControlStatus;
 }
 
 export interface SensorReading { id: string; hardware: string; hardwareType: string; sensorType: string; name: string; value?: number; min?: number; max?: number; avg?: number; unit: string; flag?: string }
@@ -77,7 +78,7 @@ export interface Series { metric: string; label: string; unit: string; resolutio
 
 export interface Status {
   app: string; version: string; demo: boolean; source: string; systemId: string; systemName: string; principal: 'Local' | 'Device';
-  port: number; lan: { enabled: boolean; bound: boolean; error?: string; addresses: string[]; pairing: boolean };
+  port: number; lan: { enabled: boolean; bound: boolean; error?: string; addresses: string[]; pairing: boolean; firewall?: string; firewallManaged?: boolean };
   capabilities?: Capabilities; dataDirectory?: string; historyBytes: number; clients: number; intervalMs: number;
   engine?: { stage: string; lastError?: string; lastErrorAt?: string; consecutiveErrors: number; hasSnapshot: boolean; tickMs?: number; maxTickMs?: number; timings?: { area: string; lastMs: number; maxMs: number }[] };
   logFile?: string;
@@ -102,3 +103,6 @@ export function normalize(s: Snapshot): Snapshot {
   if (s.health) s.health.factors ??= [];
   return s;
 }
+
+export interface FanChannelStatus { id: string; name: string; kind: 'cpu' | 'pump' | 'case'; rpm?: number; target?: number; controlled: boolean; note?: string }
+export interface FanControlStatus { mode: 'bios' | 'active' | 'testing'; emergency: boolean; emergencyReason?: string; testSecondsLeft?: number; channels: FanChannelStatus[]; lastError?: string }

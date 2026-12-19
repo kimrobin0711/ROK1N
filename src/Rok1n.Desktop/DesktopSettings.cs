@@ -16,6 +16,11 @@ public sealed class DesktopSettings
     public bool OverlayOpaqueFallback { get; set; }
     public bool StealthVisible { get; set; }
     public int CinemaScreen { get; set; }
+    /// <summary>Beim Start direkt im Immersive Mode öffnen.</summary>
+    public bool ImmersiveOnStart { get; set; }
+    /// <summary>Sensor-Panel: Bildschirm (Index in Screen.AllScreens) und ob es mit der App startet.</summary>
+    public int PanelScreen { get; set; } = -1;
+    public bool PanelVisible { get; set; }
     public bool TrayHintShown { get; set; }
     public WindowBounds? Main { get; set; }
     public WindowBounds? Overlay { get; set; }

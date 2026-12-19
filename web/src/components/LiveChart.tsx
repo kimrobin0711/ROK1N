@@ -18,12 +18,15 @@ export function fmtMetric(key: string, v: number) {
 /**
  * Flüssiges Echtzeitdiagramm (Canvas). Neu gezeichnet wird nur, wenn neue Daten vorliegen oder
  * der Mauszeiger sich bewegt – im Leerlauf kostet es keine Renderzeit.
- * Fehlen Messpunkte (Lücke > 3 × Messintervall, mind. 4 s), wird die Linie unterbrochen – es wird nichts
+ * Fehlen Messpunkte (Lücke > 3 × Messintervall, mind. 12 s), wird die Linie unterbrochen – es wird nichts
  * über die Lücke hinweg verbunden oder interpoliert. Die Glättung (horizontale Tangenten) überschreitet nie die Messwerte.
  */
-export function LiveChart({ series, windowSec = 300, min, max, threshold, height, grid = true, smooth = true, axes = true }: {
+export function LiveChart({ series, windowSec = 300, min, max, threshold, height, grid = true, smooth = true, axes = true, emptyText }: {
   series: ChartSeries[]; windowSec?: number; min?: number; max?: number | 'auto'; threshold?: number; height?: number | string; grid?: boolean; smooth?: boolean; axes?: boolean;
+  /** Hinweis, wenn im Zeitfenster keine Messpunkte liegen (statt einer leeren Fläche). */
+  emptyText?: string;
 }) {
+  const [empty, setEmpty] = useState(false);
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = themeById(useUi().theme);
   const hover = useRef<number | null>(null);
@@ -37,6 +40,11 @@ export function LiveChart({ series, windowSec = 300, min, max, threshold, height
     const now = (store.snapshot ? Date.parse(store.snapshot.timestamp) : Date.now());
     const t0 = now - windowSec * 1000;
     const rings = series.map(s => s.ring ?? store.ring(s.key));
+    if (emptyText !== undefined) {
+      let any = false;
+      for (const r of rings) { const lp = r.last(); if (lp && lp.t >= t0) { any = true; break; } }
+      if (any === empty) setEmpty(!any);
+    }
     let lo = min ?? Infinity, hi = typeof max === 'number' ? max : -Infinity;
     if (min === undefined || max === undefined || max === 'auto')
       for (const r of rings) for (let i = 0; i < r.size; i++) { const p = r.at(i); if (p.t < t0) continue; if (min === undefined) lo = Math.min(lo, p.v); if (typeof max !== 'number') hi = Math.max(hi, p.v); }
@@ -46,7 +54,7 @@ export function LiveChart({ series, windowSec = 300, min, max, threshold, height
     if (min === undefined) lo = Math.max(0, lo - (hi - lo) * 0.1);
     if (typeof max !== 'number') hi = hi + (hi - lo) * 0.12;
     const showAxes = axes && w > 220 && h > 70;
-    const padL = 2, padR = showAxes ? 40 : 2, padT = 6, padB = showAxes ? 14 : 4;
+    const padL = 2, padR = showAxes ? 58 : 2, padT = 6, padB = showAxes ? 14 : 4;
     const X = (t: number) => padL + ((t - t0) / (windowSec * 1000)) * (w - padL - padR);
     const Y = (v: number) => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
 
@@ -60,7 +68,9 @@ export function LiveChart({ series, windowSec = 300, min, max, threshold, height
         // Achsen: Werte rechts (mit Einheit), Zeit unten relativ zu jetzt
         ctx.font = '10px var(--f-num), sans-serif'; ctx.fillStyle = theme.c.dim; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         const key = series[0]?.key;
-        for (let i = 0; i <= 4; i += 2) { const v = hi - (i / 4) * (hi - lo); ctx.fillText(fmtMetric(key, v), w - padR + 4, padT + (i / 4) * (h - padT - padB)); }
+        // Werteachse nur, wenn alle Reihen dieselbe Einheit haben (sonst wäre die Skala für einen Teil falsch)
+        const sameUnit = series.every(x => METRICS[x.key]?.unit === METRICS[key]?.unit);
+        if (sameUnit) for (let i = 0; i <= 4; i += 2) { const v = hi - (i / 4) * (hi - lo); ctx.fillText(fmtMetric(key, v), w - padR + 4, padT + (i / 4) * (h - padT - padB)); }
         ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
         let lastX = -100;
         for (let s = step; s < windowSec; s += step) {
@@ -80,7 +90,8 @@ export function LiveChart({ series, windowSec = 300, min, max, threshold, height
       const dts: number[] = [];
       for (let i = Math.max(1, r.size - 30); i < r.size; i++) dts.push(r.at(i).t - r.at(i - 1).t);
       dts.sort((a, b) => a - b);
-      const gap = Math.max(4000, (dts[Math.floor(dts.length / 2)] ?? 1000) * 3);
+      // Nachgeladener Verlauf liegt im 5-s-Raster → erst ab 12 s (bzw. 3 × Messintervall) gilt ein Abstand als Lücke
+      const gap = Math.max(12000, (dts[Math.floor(dts.length / 2)] ?? 1000) * 3);
       const segs: { x: number; y: number }[][] = [];
       let cur: { x: number; y: number }[] = [], prevT = -Infinity;
       for (let i = 0; i < r.size; i++) {
@@ -138,6 +149,7 @@ export function LiveChart({ series, windowSec = 300, min, max, threshold, height
       onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); hover.current = e.clientX - r.left; }}
       onPointerLeave={() => { hover.current = null; setTip(null); }}>
       <canvas ref={ref} />
+      {empty && emptyText && <div className="chart-empty">{emptyText}</div>}
       {tip && (
         <div className="chart-tip" style={{ left: Math.min(tip.x + 10, (ref.current?.clientWidth ?? 200) - 150) }}>
           {tip.rows.map(([c, l, v]) => <div key={l}><i style={{ background: c }} />{l}<b className="num">{v}</b></div>)}

@@ -124,9 +124,14 @@ class Rok1nStore {
       if (!r.ok) return;
       const series = await r.json() as { metric: string; points: { t: number; avg: number }[] }[];
       for (const s of series) {
-        const ring = this.ring(map[s.metric]);
-        if (ring.size > 0) continue;
-        for (const p of s.points) ring.push(p.t * 1000, p.avg);
+        // Live-Werte, die schon vor der Antwort eingetroffen sind, bleiben erhalten: Historie davor einsortieren
+        const key = map[s.metric]; const old = this.ring(key);
+        const live = Array.from({ length: old.size }, (_, i) => old.at(i));
+        const first = live.length ? live[0].t : Infinity;
+        const ring = new Ring(old.capacity);
+        for (const p of s.points) if (p.t * 1000 < first) ring.push(p.t * 1000, p.avg);
+        for (const p of live) ring.push(p.t, p.v);
+        this.live.set(key, ring);
       }
       this.emit();
     } catch { /* ohne Historie weiter */ }

@@ -1,3 +1,5 @@
+import { CoreLinks } from '../components/CoreLinks';
+import { DETAIL_TYPES } from '../components/DetailDrawer';
 import { useRef, useState, type CSSProperties } from 'react';
 import { applyMove, removeWidget, type LayoutProfile, type WidgetPlacement } from './layout';
 import { WIDGETS, widgetDef, useThrottledSnapshot } from './registry';
@@ -7,9 +9,9 @@ import { sfx } from '../lib/sound';
 
 const SWATCHES = ['', 'var(--a1)', 'var(--a2)', 'var(--a3)', 'var(--ok)', 'var(--hot)', '#FFB020', '#FFFFFF'];
 
-function Cell({ p, profile, edit, onChange, onRemove, gridRef }: {
+function Cell({ p, profile, edit, onChange, onRemove, gridRef, onOpen }: {
   p: WidgetPlacement; profile: LayoutProfile; edit: boolean; gridRef: React.RefObject<HTMLDivElement | null>;
-  onChange: (n: WidgetPlacement) => void; onRemove: () => void;
+  onChange: (n: WidgetPlacement) => void; onRemove: () => void; onOpen?: (type: string) => void;
 }) {
   const def = widgetDef(p.type);
   const s = useThrottledSnapshot(p.refreshMs ?? 0);
@@ -44,7 +46,12 @@ function Cell({ p, profile, edit, onChange, onRemove, gridRef }: {
 
   if (!def) return null;
   return (
-    <div className={`cell ${edit ? 'editing' : ''} ${drag ? 'dragging' : ''}`} style={style} data-widget={p.type}>
+    <div className={`cell ${edit ? 'editing' : ''} ${drag ? 'dragging' : ''} ${!edit && onOpen ? 'clickable' : ''}`} style={style} data-widget={p.type}
+      {...(!edit && onOpen ? {
+        role: 'button', tabIndex: 0, 'aria-label': `${widgetDef(p.type)?.name ?? p.type}: Details öffnen`,
+        onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, select, label')) onOpen(p.type); },
+        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(p.type); },
+      } : {})}>
       <div className="cell-in" style={p.color ? ({ '--a1': p.color } as CSSProperties) : undefined}>
         {def.render({ s, config: p.config ?? {}, color: p.color || undefined, w: p.w, h: p.h })}
       </div>
@@ -101,12 +108,12 @@ function Cell({ p, profile, edit, onChange, onRemove, gridRef }: {
   );
 }
 
-export function WidgetGrid({ profile, edit, onChange }: { profile: LayoutProfile; edit: boolean; onChange: (p: LayoutProfile) => void }) {
+export function WidgetGrid({ profile, edit, onChange, onOpen }: { profile: LayoutProfile; edit: boolean; onChange: (p: LayoutProfile) => void; onOpen?: (type: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div className={`wgrid ${edit ? 'edit' : ''}`} ref={ref} style={{ '--cols': profile.cols, '--rows': profile.rows } as CSSProperties}>
       {profile.widgets.map(p => (
-        <Cell key={p.i} p={p} profile={profile} edit={edit} gridRef={ref}
+        <Cell key={p.i} p={p} profile={profile} edit={edit} gridRef={ref} onOpen={onOpen && DETAIL_TYPES.has(p.type) ? onOpen : undefined}
           onChange={n => {
             const d = widgetDef(n.type);
             const isGeom = n.x !== p.x || n.y !== p.y || n.w !== p.w || n.h !== p.h;
@@ -114,6 +121,7 @@ export function WidgetGrid({ profile, edit, onChange }: { profile: LayoutProfile
           }}
           onRemove={() => onChange(removeWidget(profile, p.i))} />
       ))}
+      {!edit && <CoreLinks grid={ref} />}
     </div>
   );
 }

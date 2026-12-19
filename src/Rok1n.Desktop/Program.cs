@@ -5,10 +5,20 @@ internal static class Program
     private static Mutex? _mutex;
     private const string MutexName = @"Local\ROK1N.SystemControl.SingleInstance";
     private const string ShowEventName = @"Local\ROK1N.SystemControl.Show";
+    /// <summary>Setup/Deinstallation bitten RØK1N hierüber um ein sauberes Beenden (Lüfter zurück an das BIOS, Historie schreiben).</summary>
+    public const string ExitEventName = @"Local\ROK1N.SystemControl.Exit";
 
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Contains("--fan-watchdog-launch")) { FanWatchdog.Launch(args); return; }
+        if (args.Contains("--fan-watchdog")) { FanWatchdog.Run(args); return; }
+        if (args.Contains("--uninstall"))
+        {
+            Application.EnableVisualStyles();
+            Uninstall.Run();
+            return;
+        }
         // Einzelinstanz: zweiter Start holt das vorhandene Fenster nach vorn.
         _mutex = new Mutex(true, MutexName, out var created);
         if (!created)
@@ -70,6 +80,8 @@ internal static class Program
         var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         var ui = SynchronizationContext.Current!;
         ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => ui.Post(_ => app.ShowMain(), null), null, -1, false);
+        var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
+        ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => ui.Post(_ => app.ExitApp(), null), null, -1, true);
 
         Application.Run(app);
         _mutex.ReleaseMutex();

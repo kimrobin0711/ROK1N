@@ -14,8 +14,12 @@ import { App } from './App';
 import { store } from './lib/store';
 import { ui } from './lib/ui';
 import { serverSettings } from './lib/metrics';
+import { cockpit } from './lib/cockpit';
 
 ui.hydrate(undefined);
+// Dynamic Cockpit: Zustand bei jedem Snapshot fortschreiben (Hysterese/Mindestdauer in lib/cockpit)
+cockpit.configure(() => ui.get().cockpit);
+store.subscribe(() => cockpit.update(store.snapshot));
 // Serverseitige Einstellungen laden (Grenzwerte, UI-Profile). Bei fehlender Kopplung übernimmt App den Pairing-Bildschirm.
 serverSettings.load().then(s => ui.hydrate(s.ui as never)).catch(() => undefined);
 void store.connect();

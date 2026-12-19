@@ -53,6 +53,9 @@ public sealed class MonitorEngine : IDisposable
     private double _lastSampleMs;
 
     public AlertEngine Alerts { get; } = new();
+    /// <summary>Expertenmodus Lüfter (nur gesetzt, wenn die Quelle steuerbare Anschlüsse hat und die Desktop-App einen Wächter stellt).</summary>
+    public Rok1n.Core.Fans.FanControlService? Fans { get; set; }
+    public Rok1n.Core.Fans.IFanHardware? FanHardware => _source.FanHardware;
     public SystemSnapshot? Latest { get; private set; }
     public bool IsDemo => _source.IsDemo;
     public string SourceName => _source.Name;
@@ -105,6 +108,8 @@ public sealed class MonitorEngine : IDisposable
         var anyVisible = _clients.Values.Any(c => c.Visible);
         var ms = anyVisible ? (_sessions.IsGaming ? s.GamingIntervalMs : s.ActiveIntervalMs) : s.BackgroundIntervalMs;
         if (s.LowPerformanceMode) ms = Math.Max(ms, 2000);
+        // Gesteuerte Lüfter brauchen frische Temperaturen – unabhängig davon, ob ein Fenster offen ist
+        if (Fans?.Controlling == true) ms = Math.Min(ms, 1000);
         return Math.Clamp(ms, 250, 60000);
     }
 
@@ -117,13 +122,13 @@ public sealed class MonitorEngine : IDisposable
         Stage = "Erste Messung läuft";
         while (!_cts.IsCancellationRequested)
         {
-            var sw = Stopwatch.StartNew();
+            var sw = Stopwatch.StartNew(); var started = DateTime.UtcNow;
             try
             {
                 Tick();
                 if (ConsecutiveErrors > 0) Log.Info($"Messung läuft wieder (nach {ConsecutiveErrors} Fehlversuchen)");
                 ConsecutiveErrors = 0; Stage = "Messung aktiv";
-                if (sw.Elapsed.TotalSeconds > 5) Log.Warn($"Messung dauerte {sw.Elapsed.TotalSeconds:0.0} s");
+                if (sw.Elapsed.TotalSeconds > 5 && !PowerEvents.SpannedSleep(started)) Log.Warn($"Messung dauerte {sw.Elapsed.TotalSeconds:0.0} s");
             }
             catch (Exception ex)
             {
@@ -132,7 +137,7 @@ public sealed class MonitorEngine : IDisposable
                 Log.Error("Messung fehlgeschlagen", ex, "tick");
             }
             _lastSampleMs = sw.Elapsed.TotalMilliseconds;
-            if (_lastSampleMs > MaxTickMs) MaxTickMs = _lastSampleMs;
+            if (_lastSampleMs > MaxTickMs && !PowerEvents.SpannedSleep(started)) MaxTickMs = _lastSampleMs;
             var wait = Math.Max(50, CurrentIntervalMs() - (int)sw.ElapsedMilliseconds);
             _wake.Reset();
             _wake.Wait(wait);
@@ -206,6 +211,11 @@ public sealed class MonitorEngine : IDisposable
             DetectSpikes(now, metrics, thresholds);
         }
 
+        if (Fans is not null)
+        {
+            try { snap = snap with { FanControl = Fans.Tick(snap, now) }; }
+            catch (Exception ex) { Log.Warn("Lüftersteuerung: " + ex.Message, "fan-tick"); }
+        }
         Latest = snap;
         SnapshotReady?.Invoke(this, snap);
         return snap;
@@ -239,6 +249,8 @@ public sealed class MonitorEngine : IDisposable
         _cts.Cancel(); _wake.Set();
         _thread?.Join(2000);
         _sessions.End(DateTimeOffset.UtcNow);
+        // Beim Beenden gehören alle Lüfter wieder dem BIOS – vor dem Schließen der Sensorquelle
+        try { Fans?.Shutdown(); } catch { }
         _source.Dispose();
     }
 }

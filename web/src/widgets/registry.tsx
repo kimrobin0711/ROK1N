@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Hud, Bar, Empty } from '../components/Hud';
 import { RadialGauge } from '../components/RadialGauge';
 import { LiveChart } from '../components/LiveChart';
+import { api } from '../lib/api';
+import { pcieState, PCIE_HINT } from '../lib/pcie';
 import { SystemCore } from '../components/SystemCore';
-import { CpuDie, GpuCard, RamSticks, Rotor } from '../components/Hardware';
+import { CpuDie, GpuCard, NvmeDrive, RamSticks, Rotor } from '../components/Hardware';
 import { STATE_TITLE } from '../views/Gaming';
 import { FrameTimeGraph, NetworkFlow } from '../components/Flows';
 import { store, useStore, LIVE_METRICS as LIVE_KEYS } from '../lib/store';
-import type { GpuInfo, Snapshot } from '../lib/types';
+import type { Snapshot } from '../lib/types';
 import { METRICS, useThresholds } from '../lib/metrics';
 import { bytesRate, diskRate, duration, gb, has, mhz, num, DASH } from '../lib/format';
 import { themeById } from '../lib/themes';
@@ -39,6 +41,9 @@ function MinMax({ k }: { k: string }) {
   if (!s) return null;
   return <span className="minmax num">↓{num(s.min, 0)} Ø{num(s.avg, 0)} ↑{num(s.max, 0)}{unit === '°C' ? '°' : ''}</span>;
 }
+
+/** Aktuelle Theme-Farbe als Hex (Canvas kann keine CSS-Variablen auflösen). */
+function themeVar(k: 'a1' | 'a2' | 'a3' | 'hot') { return getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim() || '#00e5ff'; }
 
 /* ---------------- System-Core ---------------- */
 function CoreWidget({ s }: WidgetProps) {
@@ -113,7 +118,8 @@ function GpuWidget({ s, color }: WidgetProps) {
           <Stat v={num(g.power, 0)} u="W" l={has(g.powerLimit) ? `von ${num(g.powerLimit, 0)} W Limit` : 'Leistung'} />
           <Stat v={ck.v} u={ck.u} l="Core-Takt" />
           <Stat v={has(g.memoryUsedMb) ? num(g.memoryUsedMb / 1024, 1) : DASH} u={has(g.memoryTotalMb) ? `/ ${num(g.memoryTotalMb / 1024, 0)} GB` : 'GB'} l="VRAM" />
-          <Stat v={g.pcie?.generation ? `Gen${g.pcie.generation} x${g.pcie.width}` : DASH} l={<span title={pcieHint(g)}>{g.pcie?.maxGeneration ? `${g.pcie.generation && g.pcie.generation < g.pcie.maxGeneration && (g.load ?? 0) < 20 ? 'Stromsparmodus · ' : 'PCIe · '}max. Gen${g.pcie.maxGeneration} x${g.pcie.maxWidth}` : 'PCIe-Link'}</span>} />
+          <Stat v={g.pcie?.generation ? `Gen${g.pcie.generation} x${g.pcie.width}` : DASH} accent={pcieState(g) === 'reduced' ? 'var(--hot)' : undefined}
+            l={<span title={PCIE_HINT[pcieState(g)]}>{g.pcie?.maxGeneration ? `${pcieState(g) === 'saving' ? 'Stromsparmodus · ' : pcieState(g) === 'reduced' ? 'Reduziert! · ' : 'PCIe · '}max. Gen${g.pcie.maxGeneration} x${g.pcie.maxWidth}` : 'PCIe-Link'}</span>} />
         </div>
         <div className="mini-bars">
           <label>VRAM</label><Bar value={g.memoryLoad} color="var(--a3)" seg /><span className="num">{num(g.memoryLoad)}%</span>
@@ -177,7 +183,8 @@ function StorageWidget({ s, color }: WidgetProps) {
           return (
             <div className="disk" key={d.id}>
               <div className="disk-head">
-                <i className={`led ${has(d.activity) && d.activity > 2 ? 'on' : ''}`} style={{ opacity: has(d.activity) ? 0.3 + Math.min(1, d.activity / 30) * 0.7 : 0.3 }} />
+                {/nvme/i.test(`${d.kind} ${d.model}`) ? <NvmeDrive temp={d.temp} warn={d.warnTempLimit ?? th.storageTempWarn} crit={d.criticalTempLimit ?? th.storageTempCritical} active={d.activity} /> :
+                <i className={`led ${has(d.activity) && d.activity > 2 ? 'on' : ''}`} style={{ opacity: has(d.activity) ? 0.3 + Math.min(1, d.activity / 30) * 0.7 : 0.3 }} />}
                 <b>{d.volumes.join(' ') || d.kind}</b><span className="dim ell">{d.model}</span>
                 <span className="num">{has(d.temp) ? `${num(d.temp)}°` : ''}</span>
               </div>
@@ -190,6 +197,10 @@ function StorageWidget({ s, color }: WidgetProps) {
             </div>
           );
         })}
+        {disks.length > 0 && <div className="fill-chart" aria-label="Lese- und Schreibrate, letzte 5 Minuten">
+          <span className="fill-legend"><span><i style={{ background: 'var(--a2)' }} />Lesen</span><span><i style={{ background: 'var(--a3)' }} />Schreiben</span></span>
+          <LiveChart series={[{ key: 'disk.read', color: themeVar('a2') }, { key: 'disk.write', color: themeVar('a3'), fill: false }]} windowSec={300} min={0} />
+        </div>}
       </div>
     </Hud>
   );
@@ -215,14 +226,17 @@ function NetworkWidget({ s, color }: WidgetProps) {
   );
 }
 
-/** Im Leerlauf schalten Grafikkarten den PCIe-Link zum Stromsparen herunter (ASPM) – das ist kein Fehler. */
-function pcieHint(g: GpuInfo) {
-  const p = g.pcie; if (!p?.generation || !p.maxGeneration) return 'Aktuelle PCIe-Verbindung laut Treiber';
-  const lower = p.generation < p.maxGeneration || (p.width ?? 0) < (p.maxWidth ?? 0);
-  if (!lower) return 'Volle PCIe-Verbindung';
-  return (g.load ?? 0) < 20
-    ? 'Im Leerlauf normal: Die Grafikkarte senkt die PCIe-Generation zum Stromsparen. Unter Last sollte sie wieder auf das Maximum gehen.'
-    : 'Unter Last unter dem Maximum: Steckplatz, Riser-Kabel oder BIOS-Einstellung (PCIe-Generation) prüfen.';
+/** Ohne laufendes Spiel: Status plus die letzten Sessions statt einer leeren Fläche. */
+function FpsIdle({ title, reason }: { title: string; reason: string }) {
+  const [rows, setRows] = useState<{ id: number; game: string; start: number; avgFps?: number; low1?: number; durationSeconds: number }[]>([]);
+  useEffect(() => { api.get<typeof rows>('/api/sessions?limit=4').then(r => setRows(r.filter(x => x.avgFps != null))).catch(() => undefined); }, []);
+  return (
+    <div className="fps-idle">
+      <div><b>{title}</b><p className="dim">{reason}</p></div>
+      {rows.length > 0 && <table className="grid compact"><thead><tr><th>Letzte Sessions</th><th className="r">Dauer</th><th className="r">Ø FPS</th><th className="r">1% Low</th></tr></thead>
+        <tbody>{rows.map(r => <tr key={r.id}><td className="ell" style={{ maxWidth: 220 }}>{r.game}</td><td className="r num">{duration(r.durationSeconds)}</td><td className="r num">{num(r.avgFps)}</td><td className="r num">{num(r.low1)}</td></tr>)}</tbody></table>}
+    </div>
+  );
 }
 
 /* ---------------- FPS ---------------- */
@@ -243,7 +257,7 @@ function FpsWidget({ s, color }: WidgetProps) {
           <div className="fps-graph"><FrameTimeGraph /></div>
         </div>
       ) : (
-        <Empty title={STATE_TITLE[f?.state ?? 'no_source'] ?? 'Keine FPS-Daten'}>{f?.reason ?? 'PresentMon ist nicht aktiv.'}</Empty>
+        <FpsIdle title={STATE_TITLE[f?.state ?? 'no_source'] ?? 'Keine FPS-Daten'} reason={f?.reason ?? 'PresentMon ist nicht aktiv.'} />
       )}
     </Hud>
   );
@@ -269,6 +283,10 @@ function PowerWidget({ s, color }: WidgetProps) {
           <dt>CPU gemessen</dt><dd>{has(p?.cpuW) ? `${num(p!.cpuW, 0)} W` : DASH}</dd>
           <dt>GPU gemessen</dt><dd>{has(p?.gpuW) ? `${num(p!.gpuW, 0)} W` : DASH}</dd>
           <dt>Rest (Schätzung)</dt><dd>{has(rest) ? `${num(rest, 0)} W` : DASH}</dd>
+        </div>
+        <div className="fill-chart" aria-label="Leistung, letzte 5 Minuten">
+          <span className="fill-legend"><span><i style={{ background: 'var(--a2)' }} />System ≈</span><span><i style={{ background: 'var(--a3)' }} />GPU</span><span><i style={{ background: 'var(--a1)' }} />CPU</span></span>
+          <LiveChart series={[{ key: 'power.est', color: themeVar('a2') }, { key: 'gpu.power', color: themeVar('a3'), fill: false }, { key: 'cpu.power', color: themeVar('a1'), fill: false }]} windowSec={300} min={0} />
         </div>
       </div>
     </Hud>

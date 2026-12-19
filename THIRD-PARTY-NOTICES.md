@@ -13,8 +13,8 @@ RØK1N verwendet folgende Komponenten unverändert als Bibliotheken.
 | React, React DOM | 19 | MIT | https://react.dev |
 | qrcode-generator | 2.0.4 | MIT | npm |
 | Chakra Petch, Saira Semi Condensed (via Fontsource) | 5.x | SIL Open Font License 1.1 | https://fonts.google.com |
-| Intel PresentMon (optional, separat geladen) | aktuell | MIT | https://github.com/GameTechDev/PresentMon |
+| Intel PresentMon (mitgeliefert in `tools`, Lizenz in `tools/PresentMon-LICENSE.txt`) | 2.6.1 | MIT | https://github.com/GameTechDev/PresentMon |
 
-Nicht mitgeliefert, aber optional nutzbar: **PawnIO**-Treiber (https://pawnio.eu) für CPU-Temperaturen, Mainboard-Sensoren und Spannungen über LibreHardwareMonitor. Er ersetzt den als unsicher eingestuften WinRing0-Treiber und wird vom Nutzer selbst installiert.
+Nicht mitgeliefert, aber optional nutzbar: **PawnIO**-Treiber (https://pawnio.eu) für CPU-Temperaturen, Mainboard-Sensoren und Spannungen über LibreHardwareMonitor. Er ersetzt den als unsicher eingestuften WinRing0-Treiber. Das Setup lädt auf Wunsch das offizielle Installationsprogramm von GitHub (namazso/PawnIO.Setup) und startet es mit Zustimmung des Nutzers (UAC); RØK1N selbst enthält den Treiber nicht.
 
 Die Quelltexte der MPL-2.0-Komponenten sind unter den angegebenen Adressen verfügbar. RØK1N verändert diese Dateien nicht.

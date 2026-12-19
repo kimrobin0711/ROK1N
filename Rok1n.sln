@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -18,6 +18,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rok1n.Tests", "tests\Rok1n.Tests\Rok1n.Tests.csproj", "{CB3F5C98-144B-4436-A1F6-EAED2D448FAE}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rok1n.Desktop", "src\Rok1n.Desktop\Rok1n.Desktop.csproj", "{2F414E05-3D2F-4FA9-A984-D2208945B0C6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rok1n.Setup", "src\Rok1n.Setup\Rok1n.Setup.csproj", "{F1E83910-392D-4CCB-92C5-2CD992A66164}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -101,6 +103,18 @@ Global
 		{2F414E05-3D2F-4FA9-A984-D2208945B0C6}.Release|x64.Build.0 = Release|Any CPU
 		{2F414E05-3D2F-4FA9-A984-D2208945B0C6}.Release|x86.ActiveCfg = Release|Any CPU
 		{2F414E05-3D2F-4FA9-A984-D2208945B0C6}.Release|x86.Build.0 = Release|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Debug|x64.Build.0 = Debug|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Debug|x86.Build.0 = Debug|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Release|x64.ActiveCfg = Release|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Release|x64.Build.0 = Release|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Release|x86.ActiveCfg = Release|Any CPU
+		{F1E83910-392D-4CCB-92C5-2CD992A66164}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -112,5 +126,6 @@ Global
 		{67718DD4-07AD-4A32-9F2F-13FBC39B6B73} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{CB3F5C98-144B-4436-A1F6-EAED2D448FAE} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{2F414E05-3D2F-4FA9-A984-D2208945B0C6} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{F1E83910-392D-4CCB-92C5-2CD992A66164} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

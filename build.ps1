@@ -4,13 +4,13 @@
   .\build.ps1                    → Frontend bauen, Tests, Release nach .\artifacts\ROK1N (portable ZIP + optional Installer)
   .\build.ps1 -SkipTests         → ohne Tests
   .\build.ps1 -SkipPresentMon    → PresentMon nicht herunterladen
-  Voraussetzungen: .NET 10 SDK, Node.js 22+, optional Inno Setup 6 (für den Installer)
+  Voraussetzungen: .NET 10 SDK, Node.js 22+
 #>
 param([switch]$SkipTests, [switch]$SkipPresentMon, [string]$Configuration = "Release")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-$out = Join-Path $root "artifacts\ROK1N"
-$version = "1.1.2"
+$out = Join-Path $root "artifacts\publish"
+$version = "1.6.0"
 
 Write-Host "== Frontend ==" -ForegroundColor Cyan
 Push-Location (Join-Path $root "web")
@@ -47,16 +47,19 @@ Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") $out
 Copy-Item (Join-Path $root "README.md") $out
 
 Write-Host "== Portables ZIP ==" -ForegroundColor Cyan
-$portable = Join-Path $root "artifacts\ROK1N-$version-portable"
+# Ordner ohne Versionsnummer: Updates landen immer im selben Programmordner (Firewall-Regel und Autostart bleiben gültig)
+$portable = Join-Path $root "artifacts\ROK1N"
 if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
 Copy-Item $out $portable -Recurse
 New-Item (Join-Path $portable "portable.flag") -ItemType File | Out-Null
-Compress-Archive -Path "$portable\*" -DestinationPath (Join-Path $root "artifacts\ROK1N-$version-portable-win-x64.zip") -Force
+Compress-Archive -Path $portable -DestinationPath (Join-Path $root "artifacts\ROK1N-$version-portable-win-x64.zip") -Force
 
-$iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($iscc) {
-  Write-Host "== Installer (Inno Setup) ==" -ForegroundColor Cyan
-  & $iscc "/DAppVersion=$version" "/DSourceDir=$out" (Join-Path $root "installer\rok1n.iss")
-} else { Write-Warning "Inno Setup 6 nicht gefunden – Installer übersprungen (winget install JRSoftware.InnoSetup)." }
+Write-Host "== Setup (ROK1N-Setup.exe) ==" -ForegroundColor Cyan
+# Das Setup enthält das portable Paket als payload.zip und installiert es ins Benutzerprofil
+$payload = Join-Path $root "artifacts\payload.zip"
+Compress-Archive -Path $portable -DestinationPath $payload -Force
+$setupOut = Join-Path $root "artifacts\setup"
+dotnet publish (Join-Path $root "src\Rok1n.Setup") -c $Configuration -r win-x64 -o $setupOut "-p:PayloadZip=$payload"
+Copy-Item (Join-Path $setupOut "ROK1N-Setup.exe") (Join-Path $root "artifacts\ROK1N-$version-Setup.exe") -Force
 
 Write-Host "Fertig: $(Join-Path $root 'artifacts')" -ForegroundColor Green

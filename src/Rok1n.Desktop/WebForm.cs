@@ -4,7 +4,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace Rok1n.Desktop;
 
-public enum WebFormKind { Main, Overlay, Stealth, Cinema }
+public enum WebFormKind { Main, Overlay, Stealth, Cinema, Panel }
 
 /// <summary>Fenster mit eingebettetem WebView2, das eine RØK1N-Ansicht lädt.</summary>
 public class WebForm : Form
@@ -25,8 +25,13 @@ public class WebForm : Form
         Web.CoreWebView2InitializationCompleted += OnReady;
         Load += async (_, _) =>
         {
-            try { await Web.EnsureCoreWebView2Async(app.WebEnvironment); }
-            catch (Exception ex) { app.WebViewMissing(ex); }
+            // Nach „Mit Adminrechten neu starten“ räumt die alte Instanz ihre Browserprozesse evtl. noch ab → einige Male erneut versuchen
+            for (int attempt = 1; ; attempt++)
+            {
+                try { await Web.EnsureCoreWebView2Async(app.WebEnvironment); break; }
+                catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == unchecked((int)0x80004004) && attempt < 8) { await Task.Delay(750); }
+                catch (Exception ex) { app.WebViewMissing(ex); break; }
+            }
         };
         HandleCreated += (_, _) => Native.DarkTitleBar(Handle);
         Resize += (_, _) => UpdateVisibility();

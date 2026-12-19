@@ -124,6 +124,16 @@ public sealed class AlertEngine
                 .Where(v => Rok1n.Core.Sensors.SensorMapping.IsChipsetName(v.Name)).Select(v => v.Value)),
             c.T.ChipsetTempWarn, c.T.ChipsetTempCritical, was(null!), "board", "Chipsatz"));
 
+        // PCIe-Link unter Last unter dem Maximum (Leerlauf-Absenkung ist normal und wird ignoriert).
+        // Hinweis, keine Diagnose: Ursache kann Steckplatz, Riser, BIOS-Einstellung oder Sitz der Karte sein.
+        Register("pcie_link", (c, _) => c.Frame.Gpus
+            .Where(g => g.Pcie is { Generation: { } gen, Width: { } w } p
+                && (p.MaxWidth is { } mw && w < mw || p.MaxGeneration is { } mg && gen < mg)
+                && g.Load >= 50 && (g.CoreClock ?? 0) >= 1200 && g.Power is { } pw && pw >= Math.Max(40, (g.PowerLimit ?? 200) * 0.3))
+            .Select(g => new AlertCandidate(AlertSeverity.Warning, "PCIe-Verbindung unter Last reduziert",
+                $"{g.Name ?? "Grafikkarte"} läuft unter Last mit PCIe Gen{g.Pcie!.Generation} x{g.Pcie.Width}, möglich wären Gen{g.Pcie.MaxGeneration} x{g.Pcie.MaxWidth}. Mögliche Ursachen: Steckplatz, Riser-Kabel, BIOS-Einstellung der Lanes oder Sitz der Karte.",
+                g.Pcie.Width, g.Pcie.MaxWidth, true, "gpu", g.Id)));
+
         Register("throttling", (c, _) =>
         {
             var list = new List<AlertCandidate>();

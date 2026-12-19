@@ -259,3 +259,74 @@ button.pill { background: transparent; cursor: pointer; font: inherit; }
 .cov li.auffaellig i { background: var(--warn, #ffb020); }
 .cov li em { font-style: normal; color: var(--dim); font-size: 11px; }
 .cov li span { margin-left: auto; font-size: 11px; color: var(--dim); }
+
+/* ---- Command Center 2.0: Energieleitungen, klickbare Instrumente, Detailansicht ---- */
+.core-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.cell.clickable { cursor: pointer; }
+.cell.clickable:hover .hud { border-color: color-mix(in srgb, var(--a1) 45%, var(--line)); }
+.cell.clickable:focus-visible { outline: 1px solid var(--a1); outline-offset: -1px; }
+.dd-scrim { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45); animation: dd-fade .18s var(--ease); }
+.dd { position: absolute; top: var(--top); right: 0; bottom: 0; width: min(640px, 92vw); background: color-mix(in srgb, var(--line) 30%, #000);
+  border-left: 1px solid color-mix(in srgb, var(--a1) 35%, var(--line)); box-shadow: -30px 0 60px -20px #000; display: flex; flex-direction: column;
+  animation: dd-in .26s var(--ease); outline: none; }
+.dd > header { display: flex; align-items: baseline; gap: 12px; padding: 20px 22px 10px; }
+.dd > header h2 { margin: 0; font-family: var(--f-num); font-size: 22px; font-weight: 600; }
+.dd > header .btn { margin-left: auto; }
+.dd-chart { height: 200px; margin: 0 22px; position: relative; }
+.dd-legend { margin: 6px 22px 0; }
+.dd-body { flex: 1; overflow-y: auto; padding: 14px 22px 28px; }
+.dd-body h4 { margin: 18px 0 8px; font-size: 14px; }
+.dd-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 22px; margin: 0 0 12px; }
+.dd-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent); min-width: 0; }
+.dd-kv dt { color: var(--dim); font-size: 13px; } .dd-kv dd { margin: 0; text-align: right; font-size: 14px; color: var(--ink); }
+.dd-table { margin: 10px 0 12px; }
+.dd-sec + .dd-sec { margin-top: 10px; }
+@media (max-width: 760px) { .dd-kv { grid-template-columns: 1fr; } }
+@keyframes dd-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes dd-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dd, .dd-scrim { animation: none; } }
+/* Verlaufsdiagramm, das freie Fläche eines Instruments füllt – verschwindet, wenn kein Platz ist */
+.fill-chart { flex: 1 1 0; min-height: 90px; position: relative; display: flex; flex-direction: column; margin-top: 4px; }
+.fill-chart .livechart { flex: 1; min-height: 0; }
+.fill-legend { display: flex; gap: 12px; font-size: 11.5px; color: var(--dim); margin-bottom: 4px; }
+.fill-legend i { display: inline-block; width: 8px; height: 2px; margin-right: 5px; vertical-align: middle; }
+.disks { overflow-y: auto; }
+@container (max-height: 300px) { .fill-chart { display: none; } }
+.dd-chart-wrap + .dd-chart-wrap { margin-top: 10px; }
+.dd-chart-wrap .dd-legend { margin: 0 22px 4px; display: flex; gap: 14px; }
+.dd-chart-wrap .dd-legend .dim { margin-left: auto; }
+.dd-chart { height: 150px; }
+/* Hohe Instrumente (z. B. CPU auf 2560×1440): Grafik oben groß, Kennzahlen darunter in drei Spalten */
+@container (max-aspect-ratio: 1.3) and (min-height: 480px) {
+  .split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }
+  .split-data .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.fps-idle { height: 100%; display: flex; flex-direction: column; justify-content: safe center; overflow: hidden; gap: 18px; padding: 4px 6px; }
+.fps-idle b { font-size: 16px; } .fps-idle p { margin: 4px 0 0; max-width: 52ch; }
+table.grid.compact td, table.grid.compact th { padding: 5px 8px; }
+@container (max-height: 300px) { .fps-idle table { display: none; } }
+.chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 14px; text-align: center; padding: 12px; pointer-events: none; }
+.disk-head .nvme-vis { width: 64px; height: 16px; flex: none; }
+/* Overlay „Tabelle“: Gruppen mit eigenen Farben, Werte rechtsbündig mit hochgestellter Einheit */
+.ov-table { --ov-sys: #FF9A3C; --ov-gpu: #7CFF5B; --ov-cpu: #FF5A6A; --ov-ram: #4FA8FF; --ov-fps: #FF9A3C; }
+.ov-table.ov-theme { --ov-sys: var(--a2); --ov-gpu: var(--a3); --ov-cpu: var(--a1); --ov-ram: var(--a2); --ov-fps: var(--ok); }
+.ov-table .ov-box { flex-direction: column; gap: calc(1px * var(--ov-scale)); min-width: calc(230px * var(--ov-scale)); border-left: 0; padding: calc(10px * var(--ov-scale)) calc(14px * var(--ov-scale)); font-size: calc(15px * var(--ov-scale)); background: rgba(0,0,0,calc(var(--ov-opacity) * .55)); }
+.ov-table .ov-item { gap: calc(18px * var(--ov-scale)); }
+.ov-table .ov-item.gap { margin-top: calc(9px * var(--ov-scale)); }
+.ov-table .ov-item span { min-width: 0; font-size: 1em; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 1px #000; }
+.ov-table .ov-g-sys span, .ov-table .ov-g-sys b { color: var(--ov-sys); }
+.ov-table .ov-g-gpu span { color: var(--ov-gpu); }
+.ov-table .ov-g-cpu span { color: var(--ov-cpu); }
+.ov-table .ov-g-ram span { color: var(--ov-ram); }
+.ov-table .ov-g-fps span { color: var(--ov-fps); }
+.ov-table .ov-item b { font-size: 1.05em; font-weight: 600; }
+.ov-table .ov-item b sup { font-size: .55em; margin-left: .25em; color: #DDE3E8; font-weight: 500; }
+.ov-table .ov-item.fps b { color: var(--ov-fps); font-size: 1.25em; }
+.ov-table .ov-item.ov-clock b { margin-left: 0; font-size: 1.25em; }
+.ov-table .ov-item.hot b { color: var(--hot); }
+.ov-graph { display: block; }
+.ov-spark { display: block; width: 100%; height: calc(26px * var(--ov-scale)); }
+.ov-stack .ov-graph, .ov-bar .ov-graph { min-width: calc(120px * var(--ov-scale)); }
+/* Sensor-Panel: Tabelle bildschirmfüllend auf schwarzem Grund, mittig */
+.ov-panel { background: #000; display: grid; place-items: center; padding: 0; }
+.ov-panel .ov-box { background: transparent; }

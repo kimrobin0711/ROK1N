@@ -24,7 +24,8 @@ public sealed class DesktopApp : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly HotkeyWindow _hotkeys;
     private readonly SynchronizationContext _ui;
-    private WebForm? _main, _overlay, _stealth, _cinema;
+    private WebForm? _main, _overlay, _stealth, _cinema, _panel;
+    private bool _mainAfterImmersive;
     private readonly Dictionary<string, DateTimeOffset> _lastNotified = new();
     private bool _exiting;
 
@@ -44,13 +45,15 @@ public sealed class DesktopApp : ApplicationContext
             WebRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
             Protect = t => Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(t), null, DataProtectionScope.CurrentUser)),
             Unprotect = t => Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(t), null, DataProtectionScope.CurrentUser)),
+            OnLanChanged = (lan, _) => Firewall.Apply(lan),
+            StartFanWatchdog = FanWatchdog.Start,
         });
         Host.Engine.Alerts.AlertRaised += (_, a) => _ui.Post(_ => Notify(a), null);
         // Nach Standby/Ruhezustand sofort neu messen (die Engine erkennt die Lücke selbst und schreibt nichts fort).
         Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
         {
-            if (e.Mode == Microsoft.Win32.PowerModes.Resume) { Rok1n.Core.Util.Log.Info("Windows meldet: Fortsetzen nach Standby"); Host.Engine.Wake(); }
-            else if (e.Mode == Microsoft.Win32.PowerModes.Suspend) Rok1n.Core.Util.Log.Info("Windows meldet: Wechsel in Standby");
+            if (e.Mode == Microsoft.Win32.PowerModes.Resume) { Rok1n.Core.Util.PowerEvents.Resumed(); Rok1n.Core.Util.Log.Info("Windows meldet: Fortsetzen nach Standby"); Host.Engine.Wake(); }
+            else if (e.Mode == Microsoft.Win32.PowerModes.Suspend) { Rok1n.Core.Util.PowerEvents.Suspended(); Rok1n.Core.Util.Log.Info("Windows meldet: Wechsel in Standby"); }
         };
         Host.Restarted += (_, _) => _ui.Post(_ => { foreach (var f in Forms()) f.Navigate(); }, null);
 
@@ -73,24 +76,36 @@ public sealed class DesktopApp : ApplicationContext
         }
         try
         {
-            WebEnvironment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_dataDir, "webview"),
+            // Eigener Ordner für den Admin-Start: WebView2 kann einen Datenordner nicht gleichzeitig mit und ohne Adminrechte nutzen
+            // (sonst E_ABORT beim Wechsel „Mit Adminrechten neu starten“, solange die alten Browserprozesse noch laufen).
+            WebEnvironment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_dataDir, Environment.IsPrivilegedProcess ? "webview-admin" : "webview"),
                 new CoreWebView2EnvironmentOptions("--disable-features=msSmartScreenProtection --enable-features=OverlayScrollbar"));
         }
         catch (Exception ex) { WebViewMissing(ex); return; }
-        if (!hidden) ShowMain();
+        // Immersive Mode beim Start: statt des Hauptfensters direkt das randlose Vollbild (nicht beim minimierten Autostart)
+        if (!hidden && Settings.ImmersiveOnStart) { OpenCinema(); _mainAfterImmersive = true; }
+        else if (!hidden) ShowMain();
         if (Settings.OverlayVisible) SetOverlay(true);
+        if (Settings.PanelVisible) SetPanel(true);
         if (Settings.StealthVisible) SetStealth(true);
     }
 
     public void WebViewMissing(Exception? ex)
     {
+        if (ex is System.Runtime.InteropServices.COMException { HResult: unchecked((int)0x80004004) })
+        {
+            MessageBox.Show("Die Oberfläche konnte nicht starten, weil noch eine andere RØK1N-Instanz die Anzeige belegt (E_ABORT).\n\n" +
+                "RØK1N läuft im Hintergrund weiter (Tray → Im Browser öffnen). Abhilfe: RØK1N über das Tray-Symbol beenden und neu starten.",
+                "RØK1N", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         var r = MessageBox.Show("Die Microsoft Edge WebView2-Laufzeit fehlt oder konnte nicht gestartet werden. Unter Windows 11 ist sie normalerweise vorinstalliert.\n\n" +
             "Jetzt die Download-Seite öffnen? RØK1N läuft im Hintergrund weiter und ist über den Browser erreichbar (Tray → Im Browser öffnen).\n\n" + ex?.Message,
             "RØK1N", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r == DialogResult.Yes) OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/");
     }
 
-    private IEnumerable<WebForm> Forms() => new[] { _main, _overlay, _stealth, _cinema }.Where(f => f is { IsDisposed: false })!;
+    private IEnumerable<WebForm> Forms() => new[] { _main, _overlay, _stealth, _cinema, _panel }.Where(f => f is { IsDisposed: false })!;
 
     // ---------------- Fenster ----------------
     public void ShowMain()
@@ -142,8 +157,38 @@ public sealed class DesktopApp : ApplicationContext
         var screens = Screen.AllScreens;
         var screen = screens[Math.Clamp(Settings.CinemaScreen, 0, screens.Length - 1)];
         _cinema = new CinemaForm(this, screen);
-        _cinema.FormClosed += (_, _) => _cinema = null;
+        _cinema.FormClosed += (_, _) =>
+        {
+            _cinema = null;
+            // Wurde direkt im Immersive Mode gestartet, öffnet Esc danach das normale Dashboard
+            if (_mainAfterImmersive && !_exiting) { _mainAfterImmersive = false; ShowMain(); }
+        };
         _cinema.Show();
+    }
+
+    /// <summary>Sensor-Panel auf dem gewählten Bildschirm; ohne Wahl der erste hochkant gedrehte, sonst der letzte Bildschirm.</summary>
+    public void SetPanel(bool on)
+    {
+        Settings.PanelVisible = on; Settings.Save();
+        if (!on) { var p = _panel; _panel = null; p?.Close(); BroadcastState(); return; }
+        _panel?.Close();
+        var screens = Screen.AllScreens;
+        var idx = Settings.PanelScreen;
+        if (idx < 0 || idx >= screens.Length)
+        {
+            idx = Array.FindIndex(screens, sc => sc.Bounds.Height > sc.Bounds.Width);
+            if (idx < 0) idx = screens.Length - 1;
+        }
+        var form = new PanelForm(this, screens[idx]);
+        form.FormClosed += (_, _) =>
+        {
+            if (_panel != form) return;
+            _panel = null;
+            if (!_exiting) { Settings.PanelVisible = false; Settings.Save(); BroadcastState(); }
+        };
+        _panel = form;
+        form.Show();
+        BroadcastState();
     }
 
     public void ToggleCinema() { if (_cinema is { IsDisposed: false }) _cinema.Close(); else OpenCinema(); }
@@ -167,8 +212,11 @@ public sealed class DesktopApp : ApplicationContext
                 return;
             case "stealth": SetStealth(B()); return;
             case "showMain": ShowMain(); return;
+            case "immersiveOnStart": Settings.ImmersiveOnStart = B(); break;
             case "cinemaScreen": if (m.TryGetProperty("value", out var si)) Settings.CinemaScreen = si.GetInt32(); break;
             case "openCinema": OpenCinema(); return;
+            case "panel": SetPanel(B()); return;
+            case "panelScreen": if (m.TryGetProperty("value", out var pi)) { Settings.PanelScreen = pi.GetInt32(); if (_panel is { IsDisposed: false }) { Settings.Save(); SetPanel(true); return; } } break;
             case "closeCinema": _cinema?.Close(); return;
             case "restartElevated": RestartElevated(); return;
             default: return;
@@ -185,7 +233,7 @@ public sealed class DesktopApp : ApplicationContext
             state = new
             {
                 autostart = DesktopSettings.AutostartEnabled, Settings.StartMinimized, Settings.AlwaysOnTop, Settings.OverlayVisible, Settings.OverlayClickThrough,
-                Settings.StealthVisible, Settings.Notifications, Settings.CinemaScreen, Portable,
+                Settings.StealthVisible, Settings.Notifications, Settings.CinemaScreen, Settings.ImmersiveOnStart, Settings.PanelScreen, panelVisible = _panel is { IsDisposed: false }, Portable,
                 elevated = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator),
                 hotkeys = new { overlay = Settings.HotkeyOverlay, main = Settings.HotkeyMain, stealth = Settings.HotkeyStealth, cinema = Settings.HotkeyCinema },
                 screens = Screen.AllScreens.Select((s, i) => new { index = i, name = s.DeviceName.Replace(@"\\.\", ""), width = s.Bounds.Width, height = s.Bounds.Height, primary = s.Primary }),
@@ -209,7 +257,8 @@ public sealed class DesktopApp : ApplicationContext
     {
         var m = new ContextMenuStrip { ShowImageMargin = false, RenderMode = ToolStripRenderMode.System };
         m.Items.Add("RØK1N öffnen", null, (_, _) => ShowMain());
-        m.Items.Add("Cinema-Modus", null, (_, _) => OpenCinema());
+        m.Items.Add("Immersive Mode", null, (_, _) => OpenCinema());
+        m.Items.Add("Sensor-Panel ein/aus", null, (_, _) => SetPanel(_panel is not { IsDisposed: false }));
         var stealth = new ToolStripMenuItem("Stealth-Leiste") { CheckOnClick = true };
         stealth.Click += (_, _) => SetStealth(stealth.Checked);
         var overlay = new ToolStripMenuItem("Gaming-Overlay") { CheckOnClick = true };

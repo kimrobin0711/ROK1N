@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ui } from './ui';
 import { store } from './store';
+import { cockpit } from './cockpit';
 
 /**
  * Eine einzige requestAnimationFrame-Schleife für alle Instrumente.
@@ -21,7 +22,12 @@ export function effectiveFpsCap() {
   if (u.effects === 'minimal') return 15;
   const gaming = !!store.snapshot?.activeSession && u.reduceWhileGaming;
   if (gaming) return 20;
-  return u.fpsCap || 1000;
+  // Dynamic Cockpit: im Leerlauf ruhiger (30 fps), nachts noch ruhiger (24 fps) → weniger Leistungsaufnahme
+  const ck = u.cockpit?.auto ? cockpit.get() : undefined;
+  const cap = u.fpsCap || 1000;
+  if (ck?.night) return Math.min(cap, 24);
+  if (ck?.mode === 'idle') return Math.min(cap, 30);
+  return cap;
 }
 
 export function effectsLevel(): 0 | 1 | 2 {
