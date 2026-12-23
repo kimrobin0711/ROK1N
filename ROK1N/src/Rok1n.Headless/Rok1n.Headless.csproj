@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kopfloser Agent: für Heimserver/Multi-PC (Windows) sowie Demo/Tests auf jedem Betriebssystem. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <AssemblyName>ROK1N.Agent</AssemblyName>
+    <RootNamespace>Rok1n.Headless</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rok1n.Server\Rok1n.Server.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ProjectReference Include="..\Rok1n.Sensors.Windows\Rok1n.Sensors.Windows.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <DefineConstants>$(DefineConstants);ROK1N_WINDOWS</DefineConstants>
+  </PropertyGroup>
+</Project>

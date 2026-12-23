@@ -1,0 +1,1 @@
+{"version": 3, "kind": "g9", "w": 2400, "h": 1000, "baseScale": 6.421875, "bbox": [331, 151, 1668, 947], "zones": [{"key": "rear", "label": "R\u00fcckleuchte (nicht steuerbar)", "file": "z0.webp", "controllable": false, "scale": 9.7421875, "gain": 1.0}], "screen": {"uv": "uv.png"}}
