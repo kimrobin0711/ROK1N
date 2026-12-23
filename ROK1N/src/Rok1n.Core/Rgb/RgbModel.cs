@@ -238,6 +238,8 @@ public sealed class DeskLayout
 
 public sealed class AmbientSettings
 {
+    /// <summary>Helligkeit je Gerät (0–1), wirkt auf die Ausgabe zusätzlich zur Szene.</summary>
+    public Dictionary<string, double> DeviceBrightness { get; set; } = new();
     /// <summary>Hardware wird nur gesteuert, wenn dies eingeschaltet ist (standardmäßig aus).</summary>
     public bool Enabled { get; set; }
     public bool OpenRgbEnabled { get; set; } = true;
@@ -338,7 +340,7 @@ public static class BuiltinScenes
     // feste Ebenen-IDs, damit Vergleiche (z. B. „Original“ im Farbschema) stabil bleiben
     public static List<AmbientScene> All()
     {
-        var list = Raw();
+        var list = Raw().Concat(Signature()).ToList();
         foreach (var sc in list) for (var i = 0; i < sc.Layers.Count; i++) sc.Layers[i].Id = $"{sc.Id}-{i}";
         return list;
     }
@@ -371,6 +373,9 @@ public static class BuiltinScenes
                        new AmbientLayer { Effect = "audio-pulse", Name = "Beat", Colors = ["#8A5CFF", "#00E5FF"], Devices = ["@case"] },
                        new AmbientLayer { Effect = "audio-spectrum", Name = "Equalizer", Colors = ["#00E5FF", "#8A5CFF", "#FF2E88"], Devices = ["@type:Keyboard"] },
                        new AmbientLayer { Effect = "audio-ripple", Name = "Bass-Welle", Colors = ["#FF2E88", "#00E5FF"], Blend = "screen", Size = 1.5 } ] },
+        new() { Id = "spatial-wave", Category = "Atmosphäre", Name = "Raumwelle", Builtin = true, Description = "Eine Lichtwelle zieht über den ganzen Arbeitsplatz: hinter dem Monitor links, über Tastatur und Mauspad bis ins Gehäuse",
+            Layers = [ new AmbientLayer { Effect = "static", Name = "Grund", Colors = ["#030812"] },
+                       new AmbientLayer { Effect = "spatial-sweep", Name = "Welle", Colors = ["#00E5FF", "#6A8CFF", "#B040FF"], Speed = 0.8, Size = 1.4, Blend = "screen" } ] },
         new() { Id = "music-bands", Category = "Gaming", Name = "Klangband", Builtin = true, Description = "Jede LED tanzt in ihrem eigenen Frequenzband – Streifen, Lüfter und Tastatur einzeln. Braucht den Audio Reactor",
             Layers = [ new AmbientLayer { Effect = "static", Name = "Grund", Colors = ["#06081A"] },
                        new AmbientLayer { Effect = "audio-bands", Name = "Streifen", Colors = ["#FF2E88", "#8A5CFF", "#00E5FF", "#E8FBFF"], Devices = ["@type:LedStrip"] },
@@ -385,6 +390,97 @@ public static class BuiltinScenes
             Layers = [ new AmbientLayer { Effect = "screen-average", Name = "Stimmung", Brightness = 0.7 },
                        new AmbientLayer { Effect = "screen-ambient", Name = "Ränder", Devices = ["@desk"] } ] },
     ];
+
+    // ---------- RØK1N Signature Collection: handgestaltete Szenen, jede mit eigener Lichtkomposition je Gerät ----------
+    private static readonly List<string> STRIP = ["@type:LedStrip"], CASE = ["@case"], KB = ["@type:Keyboard"], MAT = ["@type:Mousemat"], DESK = ["@desk"];
+    private static AmbientLayer X(string fx, string name, List<string>? dev, double speed, double size, double bright, params string[] c) =>
+        new() { Effect = fx, Name = name, Devices = dev, Speed = speed, Size = size, Brightness = bright, Colors = [.. c] };
+    private static AmbientLayer Tele(string name, string metric, List<string> dev) =>
+        new() { Effect = "telemetry", Name = name, Metric = metric, Devices = dev, Colors = [], Stops = DefaultTempStops(), Display = "fill", Smoothing = 2.5 };
+    private static AmbientLayer Mix(this AmbientLayer l, string blend, double opacity = 1) { l.Blend = blend; l.Opacity = opacity; return l; }
+    private static AmbientScene Sig(string id, string name, string desc, double bright, params AmbientLayer[] layers) =>
+        new() { Id = "sig-" + id, Category = "Signature", Name = name, Builtin = true, Description = desc, Brightness = bright, Layers = [.. layers] };
+
+    public static List<AmbientScene> Signature() =>
+    [
+        Sig("rokin", "RØK1N Signature", "Cyan und Eisblau, dezente violette Akzente – langsam fließend", 0.9,
+            X("static", "Grund", null, 1, 1, 1, "#01060E"),
+            X("gradient", "Wand", STRIP, 0.12, 1.6, 0.9, "#00E5FF", "#9FE8FF", "#00B8E6"),
+            X("fan-ring", "Lüfter", CASE, 0.3, 1, 0.85, "#00E5FF", "#BDF4FF", "#6A5CFF"),
+            X("wave", "Tastatur", KB, 0.18, 1.4, 0.75, "#00E5FF", "#7FD9FF", "#7A5CFF"),
+            X("breathing", "Mauspad", MAT, 0.25, 1, 0.7, "#00D4F0", "#7A5CFF"),
+            X("twinkle", "Akzente", DESK, 0.4, 0.6, 0.35, "#8A5CFF").Mix("screen")),
+        Sig("founder", "Founder Gold", "Champagnergold, warmes Weiß, feine Cyan-Akzente – luxuriös und zurückhaltend", 0.8,
+            X("static", "Grund", null, 1, 1, 0.5, "#2A1C08"),
+            X("gradient", "Wand", STRIP, 0.08, 1.8, 0.8, "#E9C98B", "#FFE9C4", "#D4A85A"),
+            X("golden", "Gehäuse", CASE, 0.35, 1, 0.8, "#E9C46A"),
+            X("static", "Tasten", KB, 1, 1, 0.5, "#FFE3B0"),
+            X("scanner", "Akzent", KB, 0.2, 0.35, 0.45, "#00E5FF").Mix("screen"),
+            X("static", "Mauspad", MAT, 1, 1, 0.55, "#E9C98B")),
+        Sig("midnight", "Midnight OLED", "Tiefes Schwarz, vereinzelte blaue Lichtpunkte, kaum Wandlicht", 0.45,
+            X("static", "Schwarz", null, 1, 1, 1, "#000000"),
+            X("static", "Wand", STRIP, 1, 1, 0.12, "#0A1A4A"),
+            X("twinkle", "Lichtpunkte", null, 0.25, 0.35, 0.8, "#1E5BFF", "#00A8FF").Mix("screen")),
+        Sig("arctic", "Arctic Glass", "Eisblau, Weiß und Türkis mit kristallinen Verläufen", 0.85,
+            X("frost", "Kristall", null, 0.5, 1, 0.9, "#9FE8FF", "#FFFFFF", "#2EE6D6"),
+            X("gradient", "Wand", STRIP, 0.1, 1.2, 0.85, "#BFF3FF", "#FFFFFF", "#2EE6D6"),
+            X("fan-ring", "Lüfter", CASE, 0.22, 1, 0.8, "#9FE8FF", "#FFFFFF")),
+        Sig("aurora", "Aurora Borealis", "Organische Polarlichtbewegungen in Grün, Türkis und Violett", 0.9,
+            X("aurora", "Polarlicht", null, 0.45, 1.3, 1, "#00FFB0", "#00D4C8", "#8A5CFF"),
+            X("aurora", "Wand", STRIP, 0.3, 1.8, 0.9, "#00FF9C", "#00C8D4", "#7A4CFF")),
+        Sig("obsidian", "Obsidian", "Dunkles Anthrazit, tiefes Rot, bernsteinfarbene Lichtimpulse", 0.75,
+            X("static", "Anthrazit", null, 1, 1, 0.35, "#141012"),
+            X("breathing", "Wand", STRIP, 0.18, 1, 0.55, "#7A0A0A", "#3A0505"),
+            X("reactor", "Impulse", CASE, 0.35, 1, 0.8, "#FF9A1F", "#7A1A05"),
+            X("comet", "Glut", KB, 0.3, 0.6, 0.55, "#FF8A1F", "#7A0A0A").Mix("screen")),
+        Sig("tokyo", "Cyber Tokyo", "Magenta, Neonblau und Violett mit wandernden Lichtimpulsen", 0.95,
+            X("grid", "Raster", null, 0.6, 1, 0.75, "#FF2E88", "#2F6BFF", "#8A5CFF"),
+            X("spatial-sweep", "Impuls", null, 1.1, 1.0, 1, "#FF2E88", "#00A8FF", "#B040FF").Mix("screen"),
+            X("gradient", "Wand", STRIP, 0.25, 0.9, 0.9, "#FF2E88", "#6A3DFF", "#00A8FF")),
+        Sig("solaris", "Solaris", "Warme Gold-, Kupfer- und Orangetöne wie ein Sonnenuntergang", 0.85,
+            X("gradient", "Sonne", null, 0.08, 1.5, 0.9, "#FFC86A", "#FF7A2F", "#B3361A"),
+            X("gradient", "Wand", STRIP, 0.06, 1.3, 0.9, "#FFB347", "#FF6A1F", "#C2185B"),
+            X("golden", "Glühen", CASE, 0.3, 1, 0.6, "#FF9A3C").Mix("screen")),
+        Sig("ocean", "Deep Ocean", "Tiefblau, Petrol und Türkis mit ruhigen Wellen", 0.8,
+            X("wave", "Wellen", null, 0.22, 1.6, 0.85, "#021E5A", "#00626B", "#00C8C8"),
+            X("plasma", "Wand", STRIP, 0.25, 1.4, 0.85, "#003A8C", "#006E78", "#00D4C8"),
+            X("fan-ring", "Lüfter", CASE, 0.2, 1, 0.75, "#00626B", "#00C8C8")),
+        Sig("nebula", "Nebula", "Kosmische Verläufe aus Violett, Blau und Magenta mit feinen Impulsen", 0.85,
+            X("plasma", "Nebel", null, 0.3, 1.2, 0.9, "#5A1E9C", "#2F3BFF", "#D42E88"),
+            X("stars", "Sterne", null, 0.4, 0.5, 0.6, "#FFFFFF", "#BFA8FF").Mix("screen")),
+        Sig("emerald", "Emerald", "Tiefes Smaragdgrün mit eleganten Goldakzenten", 0.8,
+            X("static", "Smaragd", null, 1, 1, 0.75, "#06583A"),
+            X("gradient", "Wand", STRIP, 0.07, 1.6, 0.85, "#0B7A4E", "#024A2E", "#C9A24A"),
+            X("golden", "Gold", null, 0.25, 1, 0.45, "#D4AF37").Mix("screen", 0.7)),
+        Sig("chrome", "Liquid Chrome", "Silberweiß und kühles Blau in metallisch wirkenden Wellen", 0.85,
+            X("wave", "Chrom", null, 0.3, 1.1, 0.85, "#DDE6F0", "#8FB3FF", "#F5F8FF"),
+            X("gradient", "Wand", STRIP, 0.14, 1.2, 0.85, "#E8EEF6", "#8FB3FF", "#C9D6E8")),
+        Sig("crimson", "Crimson Reactor", "Tiefes Rot, dunkle Bereiche und kontrollierte orange Energieimpulse", 0.85,
+            X("static", "Dunkel", null, 1, 1, 0.3, "#2A0204"),
+            X("fan-reactor", "Kern", CASE, 0.55, 1, 0.95, "#FF1E3C", "#FF7A1F"),
+            X("reactor", "Energie", null, 0.45, 1, 0.8, "#FF3A1F", "#5A0205").Mix("screen"),
+            X("breathing", "Wand", STRIP, 0.22, 1, 0.65, "#B3001E", "#3A0004")),
+        Sig("thermal", "Thermal Pulse", "Gehäuse zeigt die gemessene CPU-, die Wand die gemessene GPU-Temperatur", 0.9,
+            X("static", "Grund", null, 1, 1, 0.25, "#02060C"),
+            Tele("CPU-Temperatur (Gehäuse)", "cpu.temp", CASE),
+            Tele("GPU-Temperatur (Wand)", "gpu.temp", STRIP),
+            Tele("CPU-Temperatur (Mauspad)", "cpu.temp", MAT)),
+        Sig("gaming", "Gaming Immersion", "Wand folgt dem Bild, Gehäuse der GPU-Temperatur, Tasten bleiben ruhig", 1.0,
+            X("screen-average", "Stimmung", DESK, 1, 1, 0.35),
+            X("screen-ambient", "Wand", STRIP, 1, 1, 1),
+            Tele("GPU-Temperatur", "gpu.temp", CASE),
+            X("static", "Tasten", KB, 1, 1, 0.45, "#00E5FF")),
+        Sig("cinema", "Cinema Sync", "Bildschirmränder an der Wand, Peripherie fast dunkel – für Filme", 0.9,
+            X("static", "Dunkel", null, 1, 1, 0.08, "#0A0C10"),
+            X("screen-ambient", "Wand", STRIP, 1, 1, 0.95),
+            X("screen-average", "Hauch", MAT, 1, 1, 0.15)),
+        Sig("focus", "Focus Mode", "Ruhiges, neutrales Licht ohne Animation, gedimmt", 0.4,
+            X("static", "Neutral", null, 1, 1, 0.6, "#FFF1E0"),
+            X("static", "Wand", STRIP, 1, 1, 0.45, "#FFF4E8")),
+        Sig("blackout", "Blackout", "Nahezu alles aus – Warnungen bleiben sichtbar, wenn eingeschaltet", 0.05,
+            X("off", "Aus", null, 1, 1, 1)),
+    ];
+
 
     public static List<GradStop> DefaultTempStops() =>
         [new() { Value = 30, Color = "#00E5FF" }, new() { Value = 50, Color = "#2F6BFF" }, new() { Value = 65, Color = "#8A5CFF" }, new() { Value = 75, Color = "#FF8A1F" }, new() { Value = 85, Color = "#FF1E3C" }];

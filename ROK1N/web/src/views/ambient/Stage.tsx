@@ -1,4 +1,4 @@
-import { stripLayout } from '../../lib/strips';
+import { stripPoints } from '../../lib/strips';
 import { useEffect, useRef, useState } from 'react';
 import { ambient, keyLabel, type AmbientState, type Device, type Placement } from '../../lib/ambient';
 import { api } from '../../lib/api';
@@ -561,7 +561,7 @@ function addHalo(b: Build, sc: Scene, bx: { x0: number; x1: number; y0: number; 
   const ins = Math.min(bx.x1 - bx.x0, bx.y1 - bx.y0) * 0.04;
   for (const c of b.st.settings.strips ?? []) {
     const d = b.st.devices.find(x => x.id === c.deviceId); const z = d?.zones.find(q => q.name === c.zone); if (!d || !z) continue;
-    stripLayout(c, z.count).forEach((q, k) => { if (!q) return;
+    stripPoints(c, z.count).forEach(({ k, pt: q }) => {
       const o = q.edge === 'left' ? [-1, 0] : q.edge === 'right' ? [1, 0] : q.edge === 'top' ? [0, -1] : [0, 1];
       sc.halo.push({ d, i: z.start + k, x: bx.x0 + ins + q.mx * (bx.x1 - bx.x0 - 2 * ins), y: bx.y0 + ins + q.my * (bx.y1 - bx.y0 - 2 * ins), ox: o[0], oy: o[1] }); });
   }

@@ -4,7 +4,7 @@ import { twinPerf } from '../../lib/twinPerf';
 import { stripSegmentColor } from '../../lib/strips';
 import { fanSlots, fanName, segmentColors, zoneColors, type ManFans } from '../../lib/twin';
 export { fanName };
-import { getPreviewLight } from './KeyboardPhoto';
+import { getPreviewLight, getPvProfile, PV_PROFILES } from './KeyboardPhoto';
 import { GLSL_COMMON, accentRGB, fitRect, fullscreenTri, glowBuffer, loadBitmap, lut3D, program, texture2D, glTracker, NOCACHE } from './photoGL';
 
 /*
@@ -126,7 +126,7 @@ export const DEV_NAMES: Record<number, string> = { 1: 'Tastatur', 2: 'Mauspad', 
 export interface Platform { rx: number; ry: number; dy: number; t: number; box?: string }
 export interface Focus { key: string; bbox?: number[]; part?: number; fan?: number; fans?: number[] }
 
-export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onPart, overlay, overlayLive, zoomKey, onOverlayClick, platform, focus, open, onFan, selFan, ledGain, camera, studio: studioProp }: {
+export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onPart, overlay, overlayLive, zoomKey, onOverlayClick, platform, focus, open, onFan, selFan, ledGain, camera, studio: studioProp, fill, frame, onDrawn }: {
   st: AmbientState; pkg: string; onPick?: (code: number | null) => void; label: string; compact?: boolean;
   screen?: { canvas: HTMLCanvasElement; version: number; gain?: number } | null;
   vision?: Vision | null; onPart?: (code: number | null) => void;
@@ -140,6 +140,12 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
   onOverlayClick?: (x: number, y: number) => boolean;
   /** dunkle Plattform mit Kontaktschatten und gespiegeltem RGB */
   platform?: Platform;
+  /** Bild füllt die Fläche (ganze Szene mit Wand und Tisch statt freigestellter Hardware); die Hardware bleibt dabei vollständig sichtbar */
+  fill?: boolean;
+  /** feste LED-Farben statt der Live-Ausgabe (Galerie-Vorschau – die Hardware bleibt unberührt) */
+  frame?: Record<string, Uint8Array> | null;
+  /** nach jedem gezeichneten Bild (z. B. für Vorschaubilder) */
+  onDrawn?: (canvas: HTMLCanvasElement) => void;
   /** Kamerafokus: Ausschnitt fährt weich auf diesen Bildbereich (Bildpixel); null = zurück */
   focus?: Focus | null;
   /** Helligkeit der LED-Beleuchtung 0…1 (z. B. Einblenden im Showcase); die Hardware bleibt sichtbar */
@@ -171,7 +177,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
   const camRef = useRef<{ cam: NonNullable<typeof camera> | null; t0: number }>({ cam: null, t0: 0 }); const studioRef = useRef<number | undefined>(undefined); studioRef.current = studioProp;
   const camKey = camera?.key ?? '';
   useEffect(() => { camRef.current = { cam: camera ?? null, t0: performance.now() }; }, [camKey]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const platRef = useRef(platform); platRef.current = platform;
+  const platRef = useRef(platform); platRef.current = platform; const fillRef = useRef(!!fill); fillRef.current = !!fill; const frameRef = useRef(frame); frameRef.current = frame; const drawnRef = useRef(onDrawn); drawnRef.current = onDrawn;
   const openRef = useRef({ target: open ? 1 : 0, v: open ? 1 : 0, t: 0 }); openRef.current.target = open ? 1 : 0;
   // Kamerafokus: weiche Fahrt zwischen Ausschnitten (Ease-in-out), vorherigen Ausschnitt merken
   const fitRef = useRef<number[]>([0, 0, 1, 1]); const manRef = useRef<TwinMan | null>(null);
@@ -308,7 +314,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
           const ctx = oc.getContext('2d')!; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, oc.clientWidth, oc.clientHeight);
           if (of) of(ctx, (x, y) => [(rect[0] + x / man.w * rect[2]) * oc.clientWidth, (rect[1] + y / man.h * rect[3]) * oc.clientHeight], man, (performance.now() - t0) / 1000, rect[2] * oc.clientWidth / man.w);
         }
-        const s = stRef.current; const fr = ambient.frame?.colors; const studio = studioRef.current ?? getPreviewLight(); const sc = scrRef.current;
+        const s = stRef.current; const fr = frameRef.current ?? ambient.frame?.colors; const prof = PV_PROFILES[getPvProfile()]; const studio = (studioRef.current ?? getPreviewLight()) * prof.studio; const sc = scrRef.current;
         // Farben: Tasten (Lage im Layout), Zonen, Lüftersegmente
         lut.fill(0);
         const kbd = s.devices.find(d => d.type === 'Keyboard');
@@ -326,7 +332,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
         });
         const kinds: number[] = [], fans: number[] = [], texs: number[] = [], chs: number[] = [], ss: number[] = [], cols: number[] = [];
         for (const l of man.lights.slice(0, 15)) {
-          kinds.push(l.kind === 'keys' ? 0 : l.kind === 'zone' ? 1 : 2); fans.push(l.fan ?? 0); texs.push(l.tex); chs.push(l.ch); ss.push(l.scale * l.gain);
+          kinds.push(l.kind === 'keys' ? 0 : l.kind === 'zone' ? 1 : 2); fans.push(l.fan ?? 0); texs.push(l.tex); chs.push(l.ch); ss.push(l.scale * l.gain * (l.kind === 'strip' ? prof.strip : 1));
           let c: number[] = [0, 0, 0];
           if (l.kind === 'zone' && l.zone) { const d = s.devices.find(x => x.type === l.device); const z = zoneColors(d, d ? fr?.[d.id] : undefined, [l.zone])[0]; if (z) c = z; }
           if (l.kind === 'fan') c = fanAvg[l.fan ?? 0] ?? c;
@@ -340,7 +346,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
           if (v.measured && c) { pv[i * 4] = lc8(c[0]); pv[i * 4 + 1] = lc8(c[1]); pv[i * 4 + 2] = lc8(c[2]); pv[i * 4 + 3] = 1; } else pv[i * 4 + 3] = v.unconfirmed ? 0.8 : 0.5;
           pv[64 + i * 4] = Math.max(0, Math.min(1, v.heat ?? 0)); }
         const pf = platRef.current;
-        let sig = `${W}x${H}|${studio}|${ledRef.current.toFixed(3)}|${hotRef.current}|${hpRef.current}|${hfRef.current}|${sfRef.current}|${op.v.toFixed(3)}|${pf ? JSON.stringify(pf) : '-'}|${vis?.rgb ? 1 : 0}|${sc ? sc.version : -1}|${vis ? `${vis.tint}|${vis.opacity}|${vis.selected}|${pv.map(v => v.toFixed(3)).join(',')}` : '-'}|${zoomRef.current.join(',')}|`; for (let q = 0; q < 512 * 4; q += 4) sig += lut[q] + lut[q + 1] * 3 + lut[q + 2] * 7 + ','; sig += cols.map(v => v.toFixed(3)).join(',');
+        let sig = `${W}x${H}|${studio}|${prof.label}|${ledRef.current.toFixed(3)}|${hotRef.current}|${hpRef.current}|${hfRef.current}|${sfRef.current}|${op.v.toFixed(3)}|${pf ? JSON.stringify(pf) : '-'}|${vis?.rgb ? 1 : 0}|${sc ? sc.version : -1}|${vis ? `${vis.tint}|${vis.opacity}|${vis.selected}|${pv.map(v => v.toFixed(3)).join(',')}` : '-'}|${zoomRef.current.join(',')}|`; for (let q = 0; q < 512 * 4; q += 4) sig += lut[q] + lut[q + 1] * 3 + lut[q + 2] * 7 + ','; sig += cols.map(v => v.toFixed(3)).join(',');
         if (sig === lastSig || !twinPerf.allow(perfId, !!(stRef.current as { currentGame?: string | null }).currentGame)) return; lastSig = sig; const tDraw = performance.now();
         if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
         if (sc && sc.version !== scrVer) { scrVer = sc.version; gl.bindTexture(gl.TEXTURE_2D, tScr); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sc.canvas); }
@@ -350,7 +356,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
         const bindAll = () => { bind(0, 'tBase', tBase); tL.forEach((t, i) => bind(1 + i, `tL${i}`, t)); bind(15, 'tLid', tLid); bind(6, 'tUV', tUV); bind(7, 'tScr', tScr); bind(8, 'tLut', tLut); bind(9, 'tTone', tTone, true); };
         gl.uniform1i(U('uN'), Math.min(15, man.lights.length)); gl.uniform1iv(U('uKind'), kinds); gl.uniform1iv(U('uFan'), fans); gl.uniform1iv(U('uTex'), texs); gl.uniform1iv(U('uCh'), chs);
         gl.uniform1fv(U('uS'), ss); gl.uniform3fv(U('uCol'), cols);
-        gl.uniform1f(U('uBase'), man.baseScale); gl.uniform1f(U('uStudio'), studio); gl.uniform1f(U('uBloomAmt'), 0.5 * ledRef.current); gl.uniform1f(U('uLed'), ledRef.current);
+        gl.uniform1f(U('uBase'), man.baseScale); gl.uniform1f(U('uStudio'), studio); gl.uniform1f(U('uBloomAmt'), 0.5 * ledRef.current * prof.bloom); gl.uniform1f(U('uLed'), ledRef.current * prof.led);
         gl.uniform1i(U('uHasScr'), man.uv && sc ? 1 : 0); gl.uniform1f(U('uScr'), sc?.gain ?? 1); gl.uniform1i(U('uHot'), hotRef.current ?? 0);
         gl.uniform1i(U('uVision'), vis ? (vis.tint ? 2 : 1) : 0); gl.bindTexture(gl.TEXTURE_2D, tPart); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 2, gl.RGBA, gl.FLOAT, new Float32Array(pv)); gl.uniform1f(U('uOpac'), vis?.opacity ?? 0.65); gl.uniform1i(U('uSel'), vis?.selected ?? 0); gl.uniform1i(U('uHotPart'), hpRef.current ?? 0);
         gl.uniform3f(U('uAcc'), ...accentRGB(canvas)); gl.uniform2f(U('uPx'), 1 / man.w, 1 / man.h);
@@ -365,9 +371,16 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
         glow.blur(1.6); gl.useProgram(prog); bindAll(); bindX(); bind(10, 'tBloom', glow.tex); bind(11, 'tPid', tPid); bind(12, 'tPart', tPart);
         { let fb = man.bbox; if (pf) { const bb = platBox(pf); const bw = bb[2] - bb[0], bh = bb[3] - bb[1]; const cy = bb[3] - pf.dy * bh;
             fb = [Math.min(fb[0], (bb[0] + bb[2]) / 2 - pf.rx * bw * 0.9), fb[1], Math.max(fb[2], (bb[0] + bb[2]) / 2 + pf.rx * bw * 0.9), Math.max(fb[3], cy + pf.ry * bw + pf.t * bh)]; }
-          const f = fitRect(W, H, canvas.clientWidth, man, fb, compact, 1.02, 1.03); fitRef.current = f; fitted = true; const [a, bx, by] = zoomRef.current; rect = [a * f[0] + bx, a * f[1] + by, a * f[2], a * f[3]]; }
+          let f = fitRect(W, H, canvas.clientWidth, man, fb, compact, 1.02, 1.03);
+          if (fillRef.current) {   // so weit vergrößern, dass das Bild die Fläche deckt – aber nie so weit, dass Hardware abgeschnitten wird
+            const kFit = f[2] * W / man.w, kCover = Math.max(W / man.w, H / man.h), k = Math.min(kCover, kFit);
+            const vw = man.w * k, vh = man.h * k; const cx = (fb[0] + fb[2]) / 2 * k, cy = (fb[1] + fb[3]) / 2 * k;
+            const x0 = vw <= W ? (W - vw) / 2 : Math.min(0, Math.max(W - vw, W / 2 - cx)), y0 = vh <= H ? (H - vh) / 2 : Math.min(0, Math.max(H - vh, H * 0.5 - cy));
+            f = [x0 / W, y0 / H, vw / W, vh / H];
+          }
+          fitRef.current = f; fitted = true; const [a, bx, by] = zoomRef.current; rect = [a * f[0] + bx, a * f[1] + by, a * f[2], a * f[3]]; }
         gl.viewport(0, 0, W, H); gl.uniform4f(U('uRect'), rect[0], rect[1], rect[2], rect[3]); gl.uniform1i(U('uPass'), 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
-        twinPerf.draw(perfId, performance.now() - tDraw);
+        twinPerf.draw(perfId, performance.now() - tDraw); drawnRef.current?.(canvas);
       };
       raf = requestAnimationFrame(frame);
     })().catch(e => alive && setErr(`Ansicht konnte nicht geladen werden: ${(e as Error).message}`));

@@ -10,7 +10,7 @@ param([switch]$SkipTests, [switch]$SkipPresentMon, [string]$Configuration = "Rel
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $out = Join-Path $root "artifacts\publish"
-$version = "1.22.0"
+$version = "1.25.2"
 
 Write-Host "== Frontend ==" -ForegroundColor Cyan
 Push-Location (Join-Path $root "web")

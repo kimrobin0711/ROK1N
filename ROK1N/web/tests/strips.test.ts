@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripLayout, stripSegmentColor } from '../src/lib/strips';
+import { stripLayout, stripPoints, stripSegmentColor } from '../src/lib/strips';
 import type { AmbientState, StripConfig } from '../src/lib/ambient';
 
 const cfg: StripConfig = { deviceId: 'mb', zone: 'JRAINBOW1', name: 'Streifen', location: 'monitor', edges: [{ edge: 'left', leds: 2, reverse: false }, { edge: 'top', leds: 4, reverse: false }, { edge: 'right', leds: 2, reverse: false }] };
@@ -18,5 +18,11 @@ describe('LED-Streifen hinter dem Monitor', () => {
     expect(stripSegmentColor(st, { mb: col }, 'top', 0, 1)).toEqual([200, 0, 0]);
     expect(stripSegmentColor(st, { mb: col }, 'left', 0, 1)).toEqual([0, 0, 0]);
     expect(stripSegmentColor(st, { mb: col }, 'bottom', 0, 1)).toBeNull();
+  });
+  it('oben und unten am selben Signal', () => {
+    const c: StripConfig = { ...cfg, edges: [{ edge: 'top', leds: 4, reverse: false }], mirror: true, mirrorMode: 'tb' };
+    const p = stripPoints(c, 4); expect(p).toHaveLength(8);
+    expect(p[1].pt.edge).toBe('bottom'); expect(p[1].pt.mx).toBeCloseTo(p[0].pt.mx);
+    const r = stripPoints({ ...c, mirrorMode: 'tb-rev' }, 4); expect(r[1].pt.mx).toBeCloseTo(1 - r[0].pt.mx);
   });
 });

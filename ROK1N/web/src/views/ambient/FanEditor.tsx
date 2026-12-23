@@ -10,14 +10,14 @@ const POS: [string, string][] = [['front', 'Front'], ['top', 'Oben'], ['rear', '
 const FAN_FX = ['fan-ring', 'fan-helix', 'fan-radar', 'fan-turbine', 'fan-orbit', 'fan-counter', 'fan-cascade', 'fan-reactor', 'static', 'breathing', 'gradient', 'rainbow'];
 
 /** Lüfter-Editor: ARGB-Kanäle den echten Lüftern zuordnen und ihre Beleuchtung gestalten. Drehzahlen bleiben unberührt. */
-export function FanEditor({ st, d, onClose }: { st: AmbientState; d: Device; onClose: () => void }) {
+export function FanEditor({ st, d, zone, onClose }: { st: AmbientState; d: Device; zone?: string; onClose: () => void }) {
   const zones = d.zones.filter(z => z.kind !== 'matrix' && z.count >= 3);
   const cfgs = st.settings.fanChannels.filter(c => c.deviceId === d.id);
-  const [zoneSel, setZoneSel] = useState<string>(cfgs[0]?.zone ?? zones[0]?.name ?? '');
+  const [zoneSel, setZoneSel] = useState<string>(zone ?? cfgs[0]?.zone ?? (st.settings.strips ?? []).find(x => x.deviceId === d.id)?.zone ?? zones[0]?.name ?? '');
   const strips = (st.settings.strips ?? []).filter(x => x.deviceId === d.id);
   const z = zones.find(x => x.name === zoneSel); const c = cfgs.find(x => x.zone === zoneSel); const sc = strips.find(x => x.zone === zoneSel);
   const [paint, setPaint] = useState(false);
-  const makeStrip = (q: typeof z) => q && void ambient.post('/api/ambient/strip', { deviceId: d.id, zone: q.name, name: 'LED-Streifen hinter dem Monitor', location: 'monitor', edges: suggestEdges(q.count, q.count >= 60) });
+  const makeStrip = (q: typeof z) => q && void ambient.post('/api/ambient/strip', { deviceId: d.id, zone: q.name, name: `${(st.displays?.[0]?.name || 'Monitor').replace(/^Samsung\s+/i, '')} – Ambient Backlight`, location: 'monitor', edges: suggestEdges(q.count, false) });
   const save = (zone: string, p: Partial<FanChannel> & { remove?: boolean }) => void ambient.post('/api/ambient/fanchannel', { deviceId: d.id, zone, ...p });
   const blink = (led: number, count: number) => void api.post('/api/ambient/test', { deviceId: d.id, led, count });
   return (

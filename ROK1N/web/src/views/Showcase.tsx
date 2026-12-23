@@ -38,7 +38,7 @@ const SCENES: Scene[] = [
     cam: { from: [1.0, 0.5, 0.5], to: [1.2, 0.55, 0.45], cover: true, studio: [0.55, 0.75] } },
   { id: 'thermal', title: 'Thermal Vision', line: 'Gefärbt wird nur, was ein echter Sensor misst.', asset: 'vision', side: 'left', cam: { from: [1, 0.5, 0.5], to: [1, 0.5, 0.5] } },
   { id: 'finale', title: 'Dein Setup', line: 'Monitor, Tastatur, Mauspad und Gehäuse – mit echten Farben und Messwerten.', asset: 'desk', side: 'left', weight: 1.6,
-    cam: { from: [1.7, 0.72, 0.36], to: [0.84, 0.4, 0.5], studio: [0.35, 1.0], led: [0.5, 1] } },
+    cam: { from: [1.7, 0.70, 0.28], to: [0.92, 0.48, 0.48], studio: [0.35, 1.0], led: [0.5, 1] } },
 ];
 
 interface Prefs { secs: number; loop: boolean; sound: boolean }
@@ -267,7 +267,7 @@ function DeskFinale({ amb, camera, pkg }: { amb: AmbientState | null; camera: Pa
   const canvas = useMemo(() => { const c = document.createElement('canvas'); c.width = 2048; c.height = 576; return c; }, []);
   const [ver, setVer] = useState(0); const ref = useMemo(() => ({ amb }), []); ref.amb = amb;
   useEffect(() => { const draw = () => { if (ref.amb) { drawScreen(canvas, ref.amb, 'command'); setVer(v => v + 1); } }; draw(); const t = setInterval(draw, 1000); return () => clearInterval(t); }, [canvas, ref]);
-  return <TwinPhoto st={amb ?? EMPTY} pkg={pkg} label="Showcase: dein Arbeitsplatz" camera={camera} platform={{ rx: 0.54, ry: 0.16, dy: 0.3, t: 0.012 }} screen={amb ? { canvas, version: ver, gain: 1.0 } : null} />;
+  return <TwinPhoto st={amb ?? EMPTY} pkg={pkg} label="Showcase: dein Arbeitsplatz" camera={camera} fill screen={amb ? { canvas, version: ver, gain: 1.0 } : null} />;
 }
 
 function pumpFan(s?: Snapshot) { return (s?.board?.fans ?? []).find(f => /pump/i.test(`${f.kind} ${f.name}`) && has(f.rpm) && f.rpm! > 0); }

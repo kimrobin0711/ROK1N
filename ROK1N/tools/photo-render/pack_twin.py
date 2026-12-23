@@ -24,7 +24,7 @@ imgio.save(q8(np.sqrt(np.clip(base / bs, 0, 1))), f'{OUT}/base.webp', quality=94
 MAT_ZONES = [{'key': 'left', 'label': 'Links', 'match': ['^left$', 'links'], 'side': 'left'}, {'key': 'right', 'label': 'Rechts', 'match': ['^right$', 'rechts'], 'side': 'right'}, {'key': 'logo', 'label': 'Logo', 'match': ['logo'], 'side': None}]
 if KIND == 'desk':
     LIGHTS = [('kb', {'kind': 'keys', 'gain': 0.8})] + [(f'mz{i}', {'kind': 'zone', 'device': 'Mousemat', 'zone': MAT_ZONES[i]}) for i in range(3)] + [(f'f{i}', {'kind': 'fan', 'fan': i}) for i in range(7)] \
-        + [(f's{i}', {'kind': 'strip', 'edge': e, 'a': a, 'b': b}) for i, (e, a, b) in enumerate([('left', 0, 1), ('top', 0, 1 / 3), ('top', 1 / 3, 2 / 3), ('top', 2 / 3, 1), ('right', 0, 1), ('bottom', 0, 1)])]
+        + [(f's{i}', {'kind': 'strip', 'edge': e, 'a': a, 'b': b}) for i, (e, a, b) in enumerate([('top', 0, 1 / 3), ('top', 1 / 3, 2 / 3), ('top', 2 / 3, 1), ('bottom', 0, 1 / 3), ('bottom', 1 / 3, 2 / 3), ('bottom', 2 / 3, 1)])]
 else:
     LIGHTS = [(f'f{i}', {'kind': 'fan', 'fan': i}) for i in range(7)]
 lights = []; chans = []

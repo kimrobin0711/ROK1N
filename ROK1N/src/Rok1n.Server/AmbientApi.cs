@@ -10,11 +10,14 @@ internal static class AmbientApi
 {
     private sealed record EnableBody(bool Enabled);
     private sealed record IdBody(string Id);
-    private sealed record TestBody(string DeviceId, int? Led, int? Count);
+    private sealed record TestBody(string DeviceId, int? Led, int? Count, bool? Chase = null);
     private sealed record KeyBody(string Key);
     private sealed record FanBody(string DeviceId, string Zone, bool? Remove, int? FanCount, int? LedsPerFan, bool? CounterClockwise, int? StartOffset, bool? ReverseOrder, bool? Mirrored, string? Position);
     private sealed record StripEdgeBody(string? Edge, int Leds, bool Reverse);
-    private sealed record StripBody(string DeviceId, string Zone, bool? Remove, string? Name, string? Location, List<StripEdgeBody>? Edges, double? MonitorWidthCm);
+    private sealed record StripBody(string DeviceId, string Zone, bool? Remove, string? Name, string? Location, List<StripEdgeBody>? Edges, double? MonitorWidthCm, bool? Mirror = null, string? MirrorMode = null, int? SmoothMs = null,
+        double? Brightness = null, string? ScreenEdge = null, double? ScreenDepth = null, double? ScreenSpread = null, double? BlackFilter = null, double? ScreenSaturation = null, double? PowerLimitA = null, double? MaPerLed = null, bool? Separate = null);
+    private sealed record SceneFrameBody(string? Id, AmbientScene? Scene, List<double>? T);
+    private sealed record DevBrightBody(string DeviceId, double Brightness);
     private sealed record ZoneSizeBody(string DeviceId, string Zone, int Size);
     private sealed record ConfirmBody(string Id, bool Confirmed);
     private sealed record FavBody(string Id, bool On);
@@ -55,8 +58,9 @@ internal static class AmbientApi
             {
                 available = e is not null, demo = h.Engine.IsDemo,
                 settings = new { s.Enabled, s.OpenRgbEnabled, s.OpenRgbHost, s.OpenRgbPort, s.OpenRgbAutoStart, s.SimulationEnabled, s.Fps, s.Brightness, s.ReduceWhileGaming, s.ActiveScene,
-                    s.AutoGameEnabled, s.AutoGameScene, s.AlertPulse, s.NightEnabled, s.NightFrom, s.NightTo, s.NightScene, s.BootOnEnable, s.ReactiveKeys, s.FanChannels, s.Strips, s.MonitorWidthCm, s.GameRules, s.FavoriteScenes, s.RecentScenes, s.KeyZones, s.AudioEnabled, s.AudioMicrophone, s.ScreenEnabled, s.ScreenMonitor, s.ScreenFps, s.ScreenSaturation, s.MobileLightControl, s.DeskSurface, s.StageView, s.StageLabels, s.MonitorDashboard, s.DeskLayouts, s.TwinSensors, s.TwinActive },
+                    s.AutoGameEnabled, s.AutoGameScene, s.AlertPulse, s.NightEnabled, s.NightFrom, s.NightTo, s.NightScene, s.BootOnEnable, s.ReactiveKeys, s.FanChannels, s.Strips, s.MonitorWidthCm, s.DeviceBrightness, s.GameRules, s.FavoriteScenes, s.RecentScenes, s.KeyZones, s.AudioEnabled, s.AudioMicrophone, s.ScreenEnabled, s.ScreenMonitor, s.ScreenFps, s.ScreenSaturation, s.MobileLightControl, s.DeskSurface, s.StageView, s.StageLabels, s.MonitorDashboard, s.DeskLayouts, s.TwinSensors, s.TwinActive },
                 effective = new { scene = sid, reason },
+                stripPower = (e?.StripPowerNow ?? new Dictionary<string, (double amps, double factor)>()).ToDictionary(kv => kv.Key, kv => new { amps = Math.Round(kv.Value.amps, 2), limited = kv.Value.factor < 0.999 }),
                 providers = e?.ProviderInfos() ?? [],
                 openRgbRunning = e?.OpenRgbProcessRunning ?? false, openRgbExe = e?.OpenRgbExe is not null,
                 conflicts = e?.Conflicts ?? [],
@@ -86,6 +90,20 @@ internal static class AmbientApi
             e.Preview();
             var f = e.Frame;
             return f is null ? J(new { t = 0 }) : J(new { t = f.T, scene = f.SceneId, reason = f.SceneReason, fps = f.Fps, frameMs = f.FrameMs, d = f.Colors.ToDictionary(k => k.Key, k => Convert.ToBase64String(k.Value)) });
+        });
+
+        // Galerie: Szene berechnen, ohne die Hardware zu berühren (eine oder mehrere Zeitpunkte)
+        app.MapPost("/api/ambient/sceneframe", async (HttpContext ctx) =>
+        {
+            if (!IsLocal(ctx)) return Results.StatusCode(403);
+            var b = await ctx.Request.ReadFromJsonAsync<SceneFrameBody>(Rok1nHost.Json);
+            var e = E(); if (b is null || e is null) return Bad("Ungültige Anfrage");
+            var s = h.Store.Settings.Ambient;
+            var sc = b.Scene ?? (string.IsNullOrEmpty(b.Id) ? null : e.Scene(s, b.Id));
+            if (sc is null) return Bad("Szene nicht gefunden");
+            var ts = (b.T is { Count: > 0 } ? b.T : [3.0]).Take(8).ToList();
+            var frames = ts.Select(t => e.PreviewScene(sc, t, s, h.Engine.Latest).ToDictionary(k => k.Key, k => Convert.ToBase64String(k.Value))).ToList();
+            return J(new { frames });
         });
 
         app.MapPost("/api/ambient/enable", async (HttpContext ctx) =>
@@ -403,7 +421,7 @@ internal static class AmbientApi
             if (!IsLocal(ctx)) return Results.StatusCode(403);
             var b = await ctx.Request.ReadFromJsonAsync<TestBody>(Rok1nHost.Json);
             if (b is null) return Bad("Ungültige Anfrage");
-            E()?.Test(b.DeviceId, b.Led, b.Count ?? 1);
+            E()?.Test(b.DeviceId, b.Led, b.Count ?? 1, b.Chase == true);
             return Results.NoContent();
         });
 
@@ -443,8 +461,13 @@ internal static class AmbientApi
             if (b is null || string.IsNullOrEmpty(b.DeviceId) || string.IsNullOrEmpty(b.Zone)) return Bad("Ungültige Anfrage");
             if (b.Remove != true)
             {
+                var s0 = h.Store.Settings.Ambient.Strips.FirstOrDefault(x => x.DeviceId == b.DeviceId && x.Zone == b.Zone);
                 var cfg = new StripConfig { DeviceId = b.DeviceId, Zone = b.Zone, Name = (b.Name ?? "LED-Streifen").Trim(), Location = b.Location ?? "monitor",
-                    Edges = (b.Edges ?? []).Select(e => new StripEdge { Edge = e.Edge ?? "top", Leds = e.Leds, Reverse = e.Reverse }).ToList() };
+                    Edges = (b.Edges ?? []).Select(e => new StripEdge { Edge = e.Edge ?? "top", Leds = e.Leds, Reverse = e.Reverse }).ToList(), Mirror = b.Mirror == true, MirrorMode = b.MirrorMode is "tb" or "tb-rev" ? b.MirrorMode : "", SmoothMs = Math.Clamp(b.SmoothMs ?? s0?.SmoothMs ?? 450, 0, 3000),
+                    Brightness = Math.Clamp(b.Brightness ?? s0?.Brightness ?? 1, 0, 1), ScreenEdge = (b.ScreenEdge ?? s0?.ScreenEdge) is "top" or "bottom" ? (b.ScreenEdge ?? s0!.ScreenEdge) : "both",
+                    ScreenDepth = Math.Clamp(b.ScreenDepth ?? s0?.ScreenDepth ?? 0.08, 0.02, 0.35), ScreenSpread = Math.Clamp(b.ScreenSpread ?? s0?.ScreenSpread ?? 0.04, 0, 0.15),
+                    BlackFilter = Math.Clamp(b.BlackFilter ?? s0?.BlackFilter ?? 0.06, 0, 0.3), ScreenSaturation = Math.Clamp(b.ScreenSaturation ?? s0?.ScreenSaturation ?? 1.2, 0.5, 2),
+                    PowerLimitA = Math.Clamp(b.PowerLimitA ?? s0?.PowerLimitA ?? 2.5, 0, 10), MaPerLed = Math.Clamp(b.MaPerLed ?? s0?.MaPerLed ?? 16.3, 1, 80), Separate = b.Mirror != true && (b.Separate ?? s0?.Separate ?? false) };
                 var err = StripGeometry.Validate(cfg, E()?.Devices().FirstOrDefault(d => d.Id == b.DeviceId));
                 if (err.Count > 0) return Bad(string.Join(" ", err));
                 h.Store.Update(s =>
@@ -461,6 +484,17 @@ internal static class AmbientApi
         });
 
         // Zonengröße über OpenRGB ändern (offizielle SDK-Anfrage; nichts wird in das Gerät geschrieben)
+        // Helligkeit je Gerät (wirkt auf die Ausgabe, zusätzlich zur Szene)
+        app.MapPost("/api/ambient/devicebrightness", async (HttpContext ctx) =>
+        {
+            if (!IsLocal(ctx)) return Results.StatusCode(403);
+            var b = await ctx.Request.ReadFromJsonAsync<DevBrightBody>(Rok1nHost.Json);
+            if (b is null || string.IsNullOrEmpty(b.DeviceId)) return Bad("Ungültige Anfrage");
+            h.Store.Update(s => { if (b.Brightness >= 0.999) s.Ambient.DeviceBrightness.Remove(b.DeviceId); else s.Ambient.DeviceBrightness[b.DeviceId] = Math.Clamp(b.Brightness, 0, 1); });
+            E()?.Wake();
+            return J(State());
+        });
+
         app.MapPost("/api/ambient/zonesize", async (HttpContext ctx) =>
         {
             if (!IsLocal(ctx)) return Results.StatusCode(403);

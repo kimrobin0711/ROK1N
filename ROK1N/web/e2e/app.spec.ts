@@ -457,7 +457,7 @@ test.describe('LED-Streifen hinter dem Monitor (Simulation)', () => {
     // Editor: Streifen sichtbar, Summe stimmt, Malen legt eine Ebene „Einzelne LEDs“ an
     await page.reload(); await page.locator('.as-dev', { hasText: 'Simuliertes Mainbo' }).click();
     await page.getByRole('button', { name: /Lüfter & Streifen/ }).first().click();
-    await page.getByRole('button', { name: /JRAINBOW1/ }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: /JRAINBOW1/ }).first().click();
     await expect(page.getByText('160 von 160 LEDs verteilt.')).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'LEDs einzeln einfärben' }).click();
     const cv = page.locator('.as-strip-cv').first(); const bx = (await cv.boundingBox())!;
@@ -520,7 +520,7 @@ test.describe('AMBIENT STUDIO Etappe C (Simulation)', () => {
     await page.getByRole('tab', { name: 'Szenen', exact: true }).click();
     await expect(page.locator('.as-card.on')).toContainText('Gaming Reactor');
     const dot = page.locator('.as-card.on').getByRole('button', { name: 'Farbschema Ozean' });
-    const bb = (await dot.boundingBox())!;
+    await dot.scrollIntoViewIfNeeded(); const bb = (await dot.boundingBox())!;
     await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await page.mouse.down(); await page.waitForTimeout(300); await page.mouse.up();
     await expect(page.locator('.as-card.on .as-badge.active')).toHaveText('Aktiv · Ozean');
     await expect(page.locator('.as-card.on h3')).toHaveText('Gaming Reactor in Ozean');
@@ -585,7 +585,7 @@ test.describe('AMBIENT STUDIO Foto-Ansicht Auswahl (Simulation)', () => {
     await ready(); await page.waitForTimeout(500);
     const pts = await page.evaluate(() => {
       const c = document.querySelector('.as-photo canvas') as HTMLCanvasElement & { __pick: (x: number, y: number) => number | null };
-      const r = c.getBoundingClientRect(); const find = (code: number | null) => { const h: number[][] = []; for (let y = 0.3; y < 0.95; y += 0.02) for (let x = 0.05; x < 0.95; x += 0.02) { if (c.__pick(x * r.width, y * r.height) === code) h.push([x, y]); } if (!h.length) return null; const m = h[Math.floor(h.length / 2)]; return [r.left + m[0] * r.width, r.top + m[1] * r.height]; };
+      const r = c.getBoundingClientRect(); const find = (code: number | null) => { const h: number[][] = []; for (let y = 0.3; y < 0.85; y += 0.02) for (let x = 0.05; x < 0.95; x += 0.02) { if (c.__pick(x * r.width, y * r.height) === code) h.push([x, y]); } if (!h.length) return null; const m = h[Math.floor(h.length / 2)]; return [r.left + m[0] * r.width, r.top + m[1] * r.height]; };
       return { kb: find(1)!, mat: find(2)!, empty: [r.left + 4, r.top + r.height - 4] };
     });
     const title = page.locator('.as-insp h2').first();

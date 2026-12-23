@@ -4,7 +4,7 @@ import { ambient, type AmbientState, type Device } from '../../lib/ambient';
 import { matchTwin, useTwinState, zoneColors, zoneLeds, type TwinComponent } from '../../lib/twin';
 import { ColorPicker } from './ui';
 import { DevicePhoto } from './DevicePhoto';
-import { PreviewLightSlider } from './KeyboardPhoto';
+import { PreviewLightSlider, PreviewProfilePicker } from './KeyboardPhoto';
 import { TwinPhoto, fanName } from './TwinPhoto';
 import { ExplodeTwin } from './ExplodeTwin';
 import { navigate } from '../../lib/router';
@@ -173,9 +173,9 @@ export function DeskView({ st, onSelect, toggle }: { st: AmbientState; onSelect:
   return (
     <div className="as-stage">
       {!deskPkg.own && <div className="as-photo-model info top">Gesamtansicht zeigt dein Standardgehäuse – die aktive Variante enthält keine Gesamtansicht</div>}
-      <TwinPhoto st={st} pkg={deskPkg.pkg} label="Gesamtansicht deines Arbeitsplatzes mit den echten LED-Farben" onPick={pick} zoomKey="desk" platform={{ rx: 0.54, ry: 0.16, dy: 0.3, t: 0.012 }} screen={showDash ? { canvas, version: ver, gain: 1.0 } : null} />
+      <TwinPhoto st={st} pkg={deskPkg.pkg} label="Gesamtansicht deines Arbeitsplatzes mit den echten LED-Farben" onPick={pick} zoomKey="desk" fill screen={showDash ? { canvas, version: ver, gain: 1.0 } : null} />
       {toggle}
-      <div className="as-stage-pv"><PreviewLightSlider /></div>
+      <div className="as-stage-pv"><PreviewProfilePicker /><PreviewLightSlider /></div>
     </div>
   );
 }

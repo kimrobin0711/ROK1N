@@ -10,10 +10,25 @@ export function stripLayout(c: StripConfig, count: number): (StripPt | null)[] {
     const n = Math.max(0, e.leds);
     for (let j = 0; j < n && k < res.length; j++, k++) {
       let t = (j + 0.5) / n; if (e.reverse) t = 1 - t;
-      res[k] = e.edge === 'left' ? { edge: 'left', mx: 0, my: 1 - t } : e.edge === 'right' ? { edge: 'right', mx: 1, my: t } : e.edge === 'bottom' ? { edge: 'bottom', mx: 1 - t, my: 1 } : { edge: 'top', mx: t, my: 0 };
+      const h = (x: number) => mirrorMode(c) === 'lr' ? 0.5 + 0.5 * x : x;   // gespiegelt: oben/unten nur die rechte Hälfte
+      res[k] = e.edge === 'left' ? { edge: 'left', mx: 0, my: 1 - t } : e.edge === 'right' ? { edge: 'right', mx: 1, my: t } : e.edge === 'bottom' ? { edge: 'bottom', mx: h(1 - t), my: 1 } : { edge: 'top', mx: h(t), my: 0 };
     }
   }
   return res;
+}
+
+/** Spiegelbild (zweiter Streifen am selben Signal) */
+export type MirrorMode = '' | 'lr' | 'tb' | 'tb-rev';
+export const mirrorMode = (c: StripConfig): MirrorMode => !c.mirror ? '' : c.mirrorMode === 'tb' || c.mirrorMode === 'tb-rev' ? c.mirrorMode : 'lr';
+const flipLR = (e: StripPt['edge']): StripPt['edge'] => e === 'left' ? 'right' : e === 'right' ? 'left' : e;
+const flipTB = (e: StripPt['edge']): StripPt['edge'] => e === 'top' ? 'bottom' : e === 'bottom' ? 'top' : e;
+export const mirrorPt = (p: StripPt, m: MirrorMode = 'lr'): StripPt =>
+  m === 'tb' ? { edge: flipTB(p.edge), mx: p.mx, my: 1 - p.my } : m === 'tb-rev' ? { edge: flipLR(flipTB(p.edge)), mx: 1 - p.mx, my: 1 - p.my } : { edge: flipLR(p.edge), mx: 1 - p.mx, my: p.my };
+/** Alle sichtbaren Lichtpunkte einer Zone: k = LED in der Zone; bei gespiegelten Streifen jede LED zweimal */
+export function stripPoints(c: StripConfig, count: number): { k: number; pt: StripPt }[] {
+  const out: { k: number; pt: StripPt }[] = [];
+  stripLayout(c, count).forEach((pt, k) => { if (!pt) return; out.push({ k, pt }); const m = mirrorMode(c); if (m) out.push({ k, pt: mirrorPt(pt, m) }); });
+  return out;
 }
 
 /** Alle Streifen-LEDs mit Lage und aktueller Farbe (aus dem zuletzt gesendeten Bild) */
@@ -21,8 +36,8 @@ export function stripLeds(st: AmbientState, frame?: Record<string, ArrayLike<num
   const out: { cfg: StripConfig; pt: StripPt; rgb: [number, number, number]; index: number }[] = [];
   for (const c of st.settings.strips ?? []) {
     const d = st.devices.find(x => x.id === c.deviceId); const z = d?.zones.find(q => q.name === c.zone); if (!d || !z) continue;
-    const lay = stripLayout(c, z.count); const col = frame?.[d.id];
-    lay.forEach((pt, k) => { if (!pt) return; const i = z.start + k; out.push({ cfg: c, pt, index: i, rgb: col && col.length >= i * 3 + 3 ? [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]] : [0, 0, 0] }); });
+    const col = frame?.[d.id];
+    stripPoints(c, z.count).forEach(({ k, pt }) => { const i = z.start + k; out.push({ cfg: c, pt, index: i, rgb: col && col.length >= i * 3 + 3 ? [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]] : [0, 0, 0] }); });
   }
   return out;
 }

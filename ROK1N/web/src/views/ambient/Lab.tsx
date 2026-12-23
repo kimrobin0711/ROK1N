@@ -1,4 +1,4 @@
-import { stripLayout } from '../../lib/strips';
+import { stripPoints } from '../../lib/strips';
 import { useMemo, useRef, useState } from 'react';
 import { num } from '../../lib/format';
 import {
@@ -227,8 +227,8 @@ export function ledAreas(st: AmbientState): LedArea[] {
   const out: LedArea[] = []; const EN: Record<string, string> = { left: 'links', top: 'oben', right: 'rechts', bottom: 'unten' };
   for (const c of st.settings.strips ?? []) {
     const d = st.devices.find(x => x.id === c.deviceId); const z = d?.zones.find(q => q.name === c.zone); if (!d || !z) continue;
-    const lay = stripLayout(c, z.count);
-    for (const e of ['left', 'top', 'right', 'bottom'] as const) { const idx = lay.flatMap((q, k) => q?.edge === e ? [z.start + k] : []); if (idx.length) out.push({ id: `${d.id}#s:${c.zone}:${e}`, label: `Streifen ${EN[e]}`, dev: d.id, idx }); }
+    const pts = stripPoints(c, z.count);
+    for (const e of ['left', 'top', 'right', 'bottom'] as const) { const idx = [...new Set(pts.flatMap(q => q.pt.edge === e ? [z.start + q.k] : []))]; if (idx.length) out.push({ id: `${d.id}#s:${c.zone}:${e}`, label: `Streifen ${EN[e]}`, dev: d.id, idx }); }
   }
   for (const c of st.settings.fanChannels) {
     const d = st.devices.find(x => x.id === c.deviceId); const z = d?.zones.find(q => q.name === c.zone); if (!d || !z) continue;

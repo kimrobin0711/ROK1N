@@ -52,6 +52,7 @@ public static class Effects
         new("audio-pulse", "Beat-Puls", "Audio", "Helligkeit folgt der Lautstärke, sanftes Aufleuchten im Takt", 1, 3),
         new("audio-bands", "Klangband", "Audio", "Jede LED bekommt ihr eigenes Frequenzband – Bässe unten, Höhen oben in der Mitte", 2, 4),
         new("audio-vu", "Pegelanzeige", "Audio", "Die Lautstärke füllt die LEDs von unten nach oben, wie ein Aussteuerungsmesser", 2, 3),
+        new("spatial-sweep", "Raumwelle", "Raum", "Eine weiche Lichtwelle wandert über den ganzen Arbeitsplatz – hinter dem Monitor links beginnend, über Tastatur und Mauspad bis ins Gehäuse", 1, 3, Size: true),
         new("audio-ripple", "Bass-Welle", "Audio", "Jeder Bass-Schlag schickt eine Welle aus dem Gehäuse über den Tisch", 1, 2, Size: true),
         new("screen-ambient", "Bildschirmränder", "Bildschirm", "Jede LED übernimmt die Farbe des Bildschirmbereichs über ihr", 0, 0, Speed: false),
         new("screen-average", "Bildschirm-Stimmung", "Bildschirm", "Alle LEDs in der vorherrschenden Farbe des Bildes", 0, 0, Speed: false),
@@ -63,7 +64,7 @@ public static class Effects
 
     /// <summary>Ein LED-Punkt im Raum.</summary>
     /// <param name="Sx">Bildschirmposition (0…1) für Screen Sync, z. B. bei Streifen hinter dem Monitor – sonst NaN.</param>
-    public readonly record struct Point(double X, double Y, double U, double V, int Index, string Device, string DeviceKind, int Fan = -1, int Fans = 0, double Ring = double.NaN, double Sx = double.NaN, double Sy = double.NaN, double Chain = double.NaN, string Edge = "");
+    public readonly record struct Point(double X, double Y, double U, double V, int Index, string Device, string DeviceKind, int Fan = -1, int Fans = 0, double Ring = double.NaN, double Sx = double.NaN, double Sy = double.NaN, double Chain = double.NaN, string Edge = "", double Sx2 = double.NaN, double Sy2 = double.NaN, int StripIdx = -1);
     /// <summary>Tastendruck mit Position auf dem Schreibtisch.</summary>
     public readonly record struct KeyHit(double X, double Y, string Device, int Led, double T);
 
@@ -84,11 +85,60 @@ public static class Effects
         /// <summary>Screen Sync – null, wenn aus oder veraltet.</summary>
         public ScreenFrame? Screen;
         public Rgb ScreenAvg;
+        /// <summary>Screen-Sync-Einstellungen der LED-Leisten (Point.StripIdx)</summary>
+        public List<StripConfig> StripScreens = [];
         public double ScreenSat = 1.25;
     }
 
     /// <summary>Lage einer LED für Audio-Effekte: 0 unten … 1 oben (Mitte). Streifen am Monitor laufen an den Seiten hoch und treffen sich oben,
     /// Lüfterringe von unten nach oben, sonstige LED-Ketten von Anfang bis Ende der Zone.</summary>
+    /// <summary>Screen Sync für eine Leisten-LED: Fenster an der zugehörigen Bildkante (Tiefe, Breite), Schwarzfilter, Kantenwahl, Sättigung.</summary>
+    public static Rgb StripScreen(ScreenFrame sc, Point p, StripConfig c)
+    {
+        var both = !double.IsNaN(p.Sx2);
+        bool useA = true, useB = both;
+        if (both && c.ScreenEdge is "top" or "bottom")
+        {   // bei oben/unten gespiegelten Leisten nur die gewünschte Bildkante
+            var aTop = p.Sy < 0.5; useA = (c.ScreenEdge == "top") == aTop; useB = !useA;
+        }
+        double r = 0, g = 0, b = 0; int n = 0;
+        void Add(double sx, double sy) { var v = Window(sc, sx, sy, c); r += v.R; g += v.G; b += v.B; n++; }
+        if (useA) Add(p.Sx, p.Sy);
+        if (useB) Add(p.Sx2, double.IsNaN(p.Sy2) ? p.Sy : p.Sy2);
+        if (n == 0) return Rgb.Black;
+        return Saturate(new Rgb((byte)(r / n), (byte)(g / n), (byte)(b / n)), Math.Clamp(c.ScreenSaturation, 0.5, 2));
+    }
+
+    private static Rgb Window(ScreenFrame sc, double sx, double sy, StripConfig c)
+    {
+        sx = Math.Clamp(sx, 0, 1); sy = Math.Clamp(sy, 0, 1);
+        // nächste Bildkante bestimmt die Richtung nach innen; Zeilen/Spalten werden vom Rand aus gezählt
+        var dl = sx; var dr = 1 - sx; var dt = sy; var db = 1 - sy; var m = Math.Min(Math.Min(dl, dr), Math.Min(dt, db));
+        var horiz = m == dt || m == db; bool fromStart = horiz ? m == dt : m == dl;
+        int lines = horiz ? sc.H : sc.W, along = horiz ? sc.W : sc.H;
+        var spread = Math.Clamp(c.ScreenSpread, 0, 0.15) * (horiz ? 1 : (double)sc.W / Math.Max(1, sc.H));
+        var u = horiz ? sx : sy;
+        int a0 = Math.Clamp((int)Math.Floor((u - spread) * along), 0, along - 1), a1 = Math.Clamp((int)Math.Ceiling((u + spread) * along), a0 + 1, along);
+        int depth = Math.Max(1, (int)Math.Round(Math.Clamp(c.ScreenDepth, 0.02, 0.35) * lines));
+        var black = Math.Clamp(c.BlackFilter, 0, 0.3) * 255;
+        (double r, double g, double b) Line(int k)
+        {
+            var li = fromStart ? k : lines - 1 - k; double r = 0, g = 0, b = 0; int n = 0;
+            for (int q = a0; q < a1; q++) { var o = ((horiz ? li * sc.W + q : q * sc.W + li)) * 3; r += sc.Rgb[o]; g += sc.Rgb[o + 1]; b += sc.Rgb[o + 2]; n++; }
+            return n == 0 ? (0, 0, 0) : (r / n, g / n, b / n);
+        }
+        // Schwarzfilter: dunkle Randzeilen (Balken) überspringen, höchstens bis zur Bildmitte
+        int start = 0;
+        if (black > 0)
+        {
+            while (start < lines / 2) { var (r0, g0, b0) = Line(start); if (Math.Max(r0, Math.Max(g0, b0)) >= black) break; start++; }
+            if (start >= lines / 2) return Rgb.Black;
+        }
+        double R = 0, G = 0, B = 0; int cnt = 0;
+        for (int k = start; k < Math.Min(lines, start + depth); k++) { var (r1, g1, b1) = Line(k); R += r1; G += g1; B += b1; cnt++; }
+        return cnt == 0 ? Rgb.Black : new Rgb((byte)(R / cnt), (byte)(G / cnt), (byte)(B / cnt));
+    }
+
     public static double AudioPos(Point p)
     {
         if (p.Edge is "left" or "right") return 0.5 * (1 - Math.Clamp(p.V, 0, 1));
@@ -356,6 +406,14 @@ public static class Effects
                 var tt = Math.Clamp(hgt, 0, 1) * (pal.Count - 1); var ii = Math.Min(pal.Count - 2, (int)tt);
                 return (Rgb.Lerp(pal[ii], pal[ii + 1], tt - ii), 1);
             }
+            case "spatial-sweep":
+            {
+                // gemeinsame Effektzeit, eine Welle über die Tischbreite (Gerätelage aus der Anordnung, LED-Leisten an ihrer Lage am Monitor)
+                var px = Math.Clamp(p.X / DeskW, -0.2, 1.2); const double period = 7.0;
+                var front = (t % period) / period * 1.5 - 0.25; var w = 0.10 * size;
+                var a = Math.Exp(-Math.Pow((px - front) / w, 2));
+                return (Pal(pal, Math.Clamp(px, 0, 1)), Math.Clamp(a, 0, 1));
+            }
             case "audio-bands":
             case "audio-vu":
             {
@@ -391,9 +449,15 @@ public static class Effects
             case "screen-ambient":
             {
                 if (x.Screen is not { } sc) return (Rgb.Black, 0);
+                if (p.StripIdx >= 0 && p.StripIdx < x.StripScreens.Count) return (StripScreen(sc, p, x.StripScreens[p.StripIdx]), 1);
                 var sx = Math.Clamp(double.IsNaN(p.Sx) ? p.X / DeskW : p.Sx, 0, 0.999); var sy = Math.Clamp(!double.IsNaN(p.Sy) ? p.Sy : double.IsNaN(p.V) ? 0.5 : p.V, 0, 0.999);
                 int cx = (int)(sx * sc.W), cy = (int)(sy * sc.H); var o = (cy * sc.W + cx) * 3;
-                return (Saturate(new Rgb(sc.Rgb[o], sc.Rgb[o + 1], sc.Rgb[o + 2]), x.ScreenSat), 1);
+                var px = new Rgb(sc.Rgb[o], sc.Rgb[o + 1], sc.Rgb[o + 2]);
+                if (!double.IsNaN(p.Sx2))
+                {   // gespiegelter zweiter Streifen: Mittel aus beiden Bildrändern
+                    var cy2 = double.IsNaN(p.Sy2) ? cy : (int)(Math.Clamp(p.Sy2, 0, 0.999) * sc.H); var o2 = (cy2 * sc.W + (int)(Math.Clamp(p.Sx2, 0, 0.999) * sc.W)) * 3; px = Rgb.Lerp(px, new Rgb(sc.Rgb[o2], sc.Rgb[o2 + 1], sc.Rgb[o2 + 2]), 0.5);
+                }
+                return (Saturate(px, x.ScreenSat), 1);
             }
             case "screen-average":
                 return x.Screen is null ? (Rgb.Black, 0) : (Saturate(x.ScreenAvg, x.ScreenSat), 1);

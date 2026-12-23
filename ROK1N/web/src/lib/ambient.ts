@@ -25,7 +25,8 @@ export interface Placement { x: number; y: number; w: number; h: number; enabled
 export interface DeskLayout { name: string; layout: Record<string, Placement> }
 export interface Zone { name: string; kind: string; start: number; count: number; matrixWidth: number; matrixHeight: number; min?: number; max?: number }
 export interface StripEdge { edge: 'left' | 'top' | 'right' | 'bottom'; leds: number; reverse: boolean }
-export interface StripConfig { deviceId: string; zone: string; name: string; location: 'monitor'; edges: StripEdge[] }
+export interface StripConfig { deviceId: string; zone: string; name: string; location: 'monitor'; edges: StripEdge[]; mirror?: boolean; mirrorMode?: '' | 'tb' | 'tb-rev'; smoothMs?: number; separate?: boolean;
+  brightness?: number; screenEdge?: 'both' | 'top' | 'bottom'; screenDepth?: number; screenSpread?: number; blackFilter?: number; screenSaturation?: number; powerLimitA?: number; maPerLed?: number }
 /** [index, name, zone, u, v, fan, ring, keyW, keyH] – keyW/keyH > 0, wenn ein echtes Tastaturlayout bekannt ist */
 export type Led = [number, string, string, number, number, number?, number?, number?, number?];
 export interface Device {
@@ -39,11 +40,11 @@ export interface Metric { key: string; label: string; unit: string; min: number;
 export interface AmbientSettings {
   deskSurface?: string; stageView?: 'angled' | 'top'; stageLabels?: boolean; monitorDashboard?: boolean; deskLayouts?: DeskLayout[]; twinSensors?: Record<string, string>; twinActive?: string;
   enabled: boolean; openRgbEnabled: boolean; openRgbAutoStart: boolean; openRgbHost: string; openRgbPort: number; simulationEnabled: boolean; fps: number; brightness: number; reduceWhileGaming: boolean;
-  activeScene: string; autoGameEnabled: boolean; autoGameScene: string; alertPulse: boolean; nightEnabled: boolean; nightFrom: number; nightTo: number; nightScene: string; bootOnEnable: boolean; reactiveKeys: boolean; fanChannels: FanChannel[]; strips?: StripConfig[]; monitorWidthCm?: number;
+  activeScene: string; autoGameEnabled: boolean; autoGameScene: string; alertPulse: boolean; nightEnabled: boolean; nightFrom: number; nightTo: number; nightScene: string; bootOnEnable: boolean; reactiveKeys: boolean; fanChannels: FanChannel[]; strips?: StripConfig[]; monitorWidthCm?: number; deviceBrightness?: Record<string, number>;
   gameRules: GameRule[]; favoriteScenes: string[]; recentScenes: string[]; keyZones: { deviceId: string; name: string; leds: number[] }[];
   audioEnabled: boolean; audioMicrophone: boolean; screenEnabled: boolean; screenMonitor: number; screenFps: number; screenSaturation: number; mobileLightControl: boolean;
 }
-export interface AmbientState {
+export interface AmbientState { stripPower?: Record<string, { amps: number; limited: boolean }>;
   available: boolean; demo: boolean; settings: AmbientSettings; effective: { scene: string; reason: string };
   providers: Provider[]; openRgbRunning: boolean; openRgbExe: boolean; conflicts: string[]; devices: Device[]; scenes: AmbientScene[]; effects: EffectInfo[]; metrics: Metric[];
   currentGame?: string | null;
@@ -269,6 +270,7 @@ export const miniRig = () => rig;
 export const EFFECT_GROUPS: { id: string; label: string; test?: (e: EffectInfo) => boolean; planned?: string }[] = [
   { id: 'static', label: 'Statisch', test: e => e.id === 'static' || e.id === 'off' },
   { id: 'anim', label: 'Animiert', test: e => (e.category === 'Klassisch' || e.category === 'RØK1N') && e.id !== 'static' && e.id !== 'off' },
+  { id: 'space', label: 'Raum', test: e => e.category === 'Raum' },
   { id: 'fans', label: 'Lüfter', test: e => e.category === 'Lüfter' },
   { id: 'react', label: 'Reaktiv', test: e => e.id.startsWith('react-') },
   { id: 'tele', label: 'Telemetrie', test: e => e.id === 'telemetry' },

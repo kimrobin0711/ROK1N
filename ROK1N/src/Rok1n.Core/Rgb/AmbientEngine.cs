@@ -30,7 +30,21 @@ public sealed partial class AmbientEngine : IDisposable
     private bool _wasEnabled;
     private readonly Dictionary<string, (double t, byte[] sent)> _lastWrite = [];
     private readonly Dictionary<string, (double v, DateTimeOffset at)> _ema = [];
-    private (string device, int? led, int count, double until)? _test;
+    private readonly Dictionary<string, float[]> _smooth = new(); private double _smoothT;
+    private readonly object _renderLock = new();
+    // weicher Szenenwechsel: alte Ausgabe blendet in ~0,9 s in die neue über
+    private string? _xfScene; private double _xfStart = double.NegativeInfinity; private Dictionary<string, byte[]> _xfFrom = new();
+    public const double CrossfadeSec = 0.9;
+
+    /// <summary>Szene berechnen, ohne die Hardware zu berühren (Galerie-Vorschau). Gleiche Effekte und Geräteanordnung wie live.</summary>
+    public Dictionary<string, byte[]> PreviewScene(AmbientScene scene, double t, AmbientSettings s, SystemSnapshot? snap)
+    {
+        lock (_renderLock) return Render(s, snap, DateTimeOffset.UtcNow, scene, t);
+    }
+    /// <summary>Letzte Stromschätzung je Leiste (Gerät|Zone): Strom vor Begrenzung (A) und angewandter Faktor.</summary>
+    public IReadOnlyDictionary<string, (double amps, double factor)> StripPowerNow => _stripPower;
+    private Dictionary<string, (double amps, double factor)> _stripPower = new();
+    private (string device, int? led, int count, double until)? _test; private double _testFrom; private bool _testChase;
     private readonly KeyActivity _keys = new();
     /// <summary>Audio- und Bildschirmquellen (vom Host gesetzt; im Demo-Modus Simulation).</summary>
     public Func<IAudioCapture>? AudioFactory { get; set; }
@@ -70,7 +84,12 @@ public sealed partial class AmbientEngine : IDisposable
         if (_openrgb is null || !_openrgb.Devices.Any(d => d.Id == deviceId)) return "Nur bei Geräten über OpenRGB möglich.";
         var r = _openrgb.RequestResize(deviceId, zone, size); _wake.Set(); return r;
     }
-    public void Test(string deviceId, int? led, int count = 1) { _test = (deviceId, led, Math.Max(1, count), Now + 3); _wake.Set(); }
+    public void Test(string deviceId, int? led, int count = 1, bool chase = false)
+    {
+        // Lauflicht: ein Lichtpunkt wandert zweimal von der ersten zur letzten LED des Bereichs – so ist die Richtung zu sehen
+        var dur = chase && led is not null ? Math.Clamp(Math.Max(1, count) * 0.05, 1.6, 6) * 2 : 3;
+        _test = (deviceId, led, Math.Max(1, count), Now + dur); _testFrom = Now; _testChase = chase && led is not null; _wake.Set();
+    }
     /// <summary>Tastendruck (nur Position, z. B. „W“) – wird nur ausgewertet, wenn reaktive Effekte eingeschaltet sind.</summary>
     public void KeyPress(string key) { if (_settings().ReactiveKeys) _keys.Add(key, Now); }
     public bool ReactiveActive => _settings().ReactiveKeys;
@@ -167,7 +186,7 @@ public sealed partial class AmbientEngine : IDisposable
                         if (OpenRgbLauncher.Start(exe, s.OpenRgbPort)) { OpenRgbProcessRunning = true; _nextConflictScan = now.AddSeconds(5); }
                     }
                     var sw = Stopwatch.StartNew();
-                    Render(s, snap, now);
+                    lock (_renderLock) Render(s, snap, now);
                     _frameMs = _frameMs * 0.9 + sw.Elapsed.TotalMilliseconds * 0.1;
                 }
                 if (_wasEnabled && !s.Enabled)
@@ -277,17 +296,22 @@ public sealed partial class AmbientEngine : IDisposable
         _ema[l.Id] = (v.Value, now); return v;
     }
 
-    private void Render(AmbientSettings s, SystemSnapshot? snap, DateTimeOffset now)
+    private Dictionary<string, byte[]> Render(AmbientSettings s, SystemSnapshot? snap, DateTimeOffset now, AmbientScene? pv = null, double pvT = 0)
     {
-        var t = Now;
-        var (sceneId, reason) = EffectiveScene(s, snap, DateTime.Now);
-        var scene = Scene(s, sceneId);
+        var t = pv is null ? Now : pvT;
+        var (sceneId, reason) = pv is null ? EffectiveScene(s, snap, DateTime.Now) : (pv.Id, "Vorschau");
+        var scene = pv ?? Scene(s, sceneId);
+        if (pv is null && _xfScene != scene.Id)
+        {   // Szenenwechsel: letzte Ausgabe merken und überblenden (nicht beim ersten Bild)
+            if (_xfScene is not null && _frame is { } lf) { _xfFrom = new Dictionary<string, byte[]>(lf.Colors); _xfStart = t; }
+            _xfScene = scene.Id;
+        }
         var layers = scene.Layers.Where(l => l.Enabled).ToList();
         if (layers.Any(l => l.Solo)) layers = layers.Where(l => l.Solo).ToList();
-        if (s.AlertPulse) layers.Add(new AmbientLayer { Id = "_alert", Effect = "alert", Colors = ["#FF1E3C"] });
+        if (s.AlertPulse && pv is null) layers.Add(new AmbientLayer { Id = "_alert", Effect = "alert", Colors = ["#FF1E3C"] });
         var pals = layers.ToDictionary(l => l, l => (IReadOnlyList<Rgb>)l.Colors.Select(Rgb.FromHex).ToList());
         var place = Placements(s);
-        var ctx = new Effects.Ctx { T = t, Snapshot = snap };
+        var ctx = new Effects.Ctx { T = t, Snapshot = snap, StripScreens = s.Strips };
         // Gehäusemitte aus den Geräten im Gehäuse (sonst Standard)
         var caseDevs = Devices().Where(d => CaseTypes.Contains(d.Type) && place.ContainsKey(d.Id)).Select(d => place[d.Id]).ToList();
         if (caseDevs.Count > 0) { ctx.CaseX = caseDevs.Average(p => p.X + p.W / 2); ctx.CaseY = caseDevs.Average(p => p.Y + p.H / 2); }
@@ -295,8 +319,8 @@ public sealed partial class AmbientEngine : IDisposable
         foreach (var l in layers.Where(l => l.Effect == "telemetry")) tele[l.Id] = TelemetryValue(l, snap, now);
         ctx.Telemetry = l => tele.GetValueOrDefault(l.Id);
         var master = Math.Clamp(s.Brightness, 0, 1) * Math.Clamp(scene.Brightness, 0, 1);
-        var boot = t - _bootStart;
-        var test = _test is { } tt && tt.until > t ? tt : ((string, int?, int, double)?)null;
+        var boot = pv is null ? t - _bootStart : -1;
+        var test = pv is null && _test is { } tt && tt.until > t ? tt : ((string, int?, int, double)?)null;
         if (!s.ReactiveKeys) _keys.Clear();
         // Tastendrücke auf LED-Positionen der Tastaturen abbilden
         var geos = new Dictionary<string, LedGeo[]>();
@@ -326,6 +350,10 @@ public sealed partial class AmbientEngine : IDisposable
         var monCx = desk.Count > 0 ? (desk.Min(p => p.X) + desk.Max(p => p.X + p.W)) / 2 : Effects.DeskW / 2;
         var monW = Math.Clamp(s.MonitorWidthCm, 40, 140);
         var strips = new Dictionary<string, StripPoint?[]>();
+        var mirrorOf = s.Strips.Where(x => x.Mirror).ToDictionary(x => x.DeviceId + "|" + x.Zone, x => x.Mode);
+        var stripIdx = s.Strips.Select((x, i) => (x, i)).ToDictionary(q => q.x.DeviceId + "|" + q.x.Zone, q => q.i); var power = new Dictionary<string, (double, double)>();
+        var tauOf = s.Strips.Where(x => x.SmoothMs > 0).ToDictionary(x => x.DeviceId + "|" + x.Zone, x => Math.Clamp(x.SmoothMs, 0, 3000) / 1000.0);
+        var fdt = 0.0; if (pv is null) { fdt = _smoothT > 0 ? Math.Clamp(t - _smoothT, 0, 0.5) : 0; _smoothT = t; }
         foreach (var sc0 in s.Strips)
             if (Devices().FirstOrDefault(x => x.Id == sc0.DeviceId) is { } sd && sd.Zones.FirstOrDefault(z => z.Name == sc0.Zone) is { } sz)
             {
@@ -349,7 +377,7 @@ public sealed partial class AmbientEngine : IDisposable
                     if (strips.TryGetValue(d.Id, out var sp) && i < sp.Length && sp[i] is { } q)
                     {   // Rand des Bildschirms für Screen Sync: knapp innerhalb des Bildes abtasten
                         var sxx = q.Edge == "left" ? 0.02 : q.Edge == "right" ? 0.98 : q.Mx; var syy = q.Edge == "top" ? 0.03 : q.Edge == "bottom" ? 0.97 : q.My;
-                        pt = new Effects.Point(monCx - monW / 2 + q.Mx * monW, 3 + q.My * 2, q.Mx, q.My, led.Index, d.Id, "LedStrip", -1, 0, double.NaN, sxx, syy, chain, q.Edge);
+                        pt = new Effects.Point(monCx - monW / 2 + q.Mx * monW, 3 + q.My * 2, q.Mx, q.My, led.Index, d.Id, "LedStrip", -1, 0, double.NaN, sxx, syy, chain, q.Edge, mirrorOf.TryGetValue(d.Id + "|" + led.Zone, out var mm) ? (mm == "tb" ? sxx : 1 - sxx) : double.NaN, mm is "tb" or "tb-rev" ? 1 - syy : double.NaN, stripIdx.TryGetValue(d.Id + "|" + led.Zone, out var six) ? six : -1);
                     }
                     var c = Rgb.Black; var isStrip = pt.DeviceKind == "LedStrip" && d.Type != RgbDeviceType.LedStrip || d.Type == RgbDeviceType.LedStrip;
                     foreach (var l in layers)
@@ -377,19 +405,50 @@ public sealed partial class AmbientEngine : IDisposable
                         c = Effects.Blend(c, new Rgb(0, 229, 255), a, "screen");
                     }
                     c = c.Scale(master);
+                    if (s.DeviceBrightness.TryGetValue(d.Id, out var db) && db < 0.999) c = c.Scale(Math.Clamp(db, 0, 1));
+                    if (pv is null && isStrip && tauOf.Count > 0 && tauOf.TryGetValue(d.Id + "|" + led.Zone, out var tau))
+                    {   // weich nachführen (Testlicht bleibt hart, damit das Lauflicht exakt ist)
+                        if (!_smooth.TryGetValue(d.Id, out var sm) || sm.Length != d.Leds.Count * 3) _smooth[d.Id] = sm = new float[d.Leds.Count * 3];
+                        var kk = fdt <= 0 ? 1 : 1 - Math.Exp(-fdt / tau);
+                        sm[i * 3] += (float)((c.R - sm[i * 3]) * kk); sm[i * 3 + 1] += (float)((c.G - sm[i * 3 + 1]) * kk); sm[i * 3 + 2] += (float)((c.B - sm[i * 3 + 2]) * kk);
+                        c = new Rgb((byte)Math.Clamp(sm[i * 3] + 0.5, 0, 255), (byte)Math.Clamp(sm[i * 3 + 1] + 0.5, 0, 255), (byte)Math.Clamp(sm[i * 3 + 2] + 0.5, 0, 255));
+                    }
                     if (test is { } te && te.Item1 == d.Id)
                     {
-                        var on = 0.5 - 0.5 * Math.Cos(t * Math.PI * 2 / 1.2);
-                        c = te.Item2 is null || (i >= te.Item2 && i < te.Item2 + te.Item3) ? Rgb.Lerp(new Rgb(30, 30, 30), new Rgb(255, 255, 255), on) : new Rgb(10, 10, 10);
+                        if (_testChase && te.Item2 is int st0)
+                        {
+                            var lap = (te.Item4 - _testFrom) / 2; var fr = ((t - _testFrom) % lap) / lap; var head = st0 + (int)(fr * te.Item3);
+                            var dd = head - i;   // Kopf weiß, kurzer Schweif, Rest des Bereichs schwach, alles andere aus
+                            c = i < st0 || i >= st0 + te.Item3 ? Rgb.Black : dd == 0 ? new Rgb(255, 255, 255) : dd is > 0 and <= 4 ? new Rgb(0, (byte)(200 - dd * 40), 255) : new Rgb(12, 12, 16);
+                        }
+                        else
+                        {
+                            var on = 0.5 - 0.5 * Math.Cos(t * Math.PI * 2 / 1.2);
+                            c = te.Item2 is null || (i >= te.Item2 && i < te.Item2 + te.Item3) ? Rgb.Lerp(new Rgb(30, 30, 30), new Rgb(255, 255, 255), on) : new Rgb(10, 10, 10);
+                        }
                     }
                     buf[i] = c;
+                }
+                // LED-Leisten: Helligkeit des logischen Geräts, danach Stromgrenze (gilt auch für Testlicht – Schutz geht vor)
+                foreach (var sc0 in s.Strips)
+                {
+                    if (sc0.DeviceId != d.Id || d.Zones.FirstOrDefault(z => z.Name == sc0.Zone) is not { } sz) continue;
+                    if (sc0.Brightness < 0.999 && !(test is { } tb && tb.Item1 == d.Id))
+                        for (int i = sz.Start; i < Math.Min(buf.Length, sz.Start + sz.Count); i++) buf[i] = buf[i].Scale(Math.Clamp(sc0.Brightness, 0, 1));
+                    power[d.Id + "|" + sz.Name] = StripPower.Limit(buf, sz.Start, sz.Count, sc0);
+                }
+                var xk = (t - _xfStart) / CrossfadeSec;
+                if (pv is null && xk is >= 0 and < 1 && _xfFrom.TryGetValue(d.Id, out var from) && from.Length == buf.Length * 3 && !(test is { } tx && tx.Item1 == d.Id))
+                {
+                    var e = xk * xk * (3 - 2 * xk);
+                    for (int i = 0; i < buf.Length; i++) buf[i] = Rgb.Lerp(new Rgb(from[i * 3], from[i * 3 + 1], from[i * 3 + 2]), buf[i], e);
                 }
                 var bytes = new byte[buf.Length * 3];
                 for (int i = 0; i < buf.Length; i++) { bytes[i * 3] = buf[i].R; bytes[i * 3 + 1] = buf[i].G; bytes[i * 3 + 2] = buf[i].B; }
                 frame[d.Id] = bytes;
 
                 // Hardware nur, wenn eingeschaltet, das Gerät freigegeben ist und einen Echtzeit-Modus hat
-                if (s.Enabled && pl.Enabled && d.DirectCapable)
+                if (pv is null && s.Enabled && pl.Enabled && d.DirectCapable)
                 {
                     try
                     {
@@ -399,9 +458,12 @@ public sealed partial class AmbientEngine : IDisposable
                     }
                     catch (Exception ex) { Log.Warn($"RGB: Schreiben auf {d.Name} fehlgeschlagen – {ex.Message}", "rgb-write"); }
                 }
-                else if (s.Enabled && !pl.Enabled && _lastWrite.Remove(d.Id)) { try { p.Release(d); } catch { } }
+                else if (pv is null && s.Enabled && !pl.Enabled && _lastWrite.Remove(d.Id)) { try { p.Release(d); } catch { } }
             }
+        if (pv is not null) return frame;
+        _stripPower = power;
         _frame = new AmbientFrame(Math.Round(t, 3), frame, scene.Id, reason, Math.Round(_fps, 1), Math.Round(_frameMs, 2));
+        return frame;
     }
 
     public void Dispose()

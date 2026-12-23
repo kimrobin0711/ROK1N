@@ -268,3 +268,68 @@ Jede Streifen-LED bekommt eine eigene Lage am Monitor. Dadurch laufen alle Szene
 **Musik.** Neue Effekte „Klangband“ (jede LED ihr eigenes Frequenzband – Bässe unten, Höhen oben in der Mitte; Lüfterringe von unten nach oben) und „Pegelanzeige“ (Lautstärke füllt von unten nach oben, ohne Stroboskop). Neue Szenen „Klangband“ und „Pegelanzeige“. Beide brauchen den Audio Reactor; ohne Audiosignal bleiben die Ebenen durchsichtig.
 
 Geprüft: Unit-Tests (Streifenreihenfolge, Umkehr, Prüfung der LED-Summe, Audio-Lage, Klangband), Browser-Tests, Demo-Modus mit simuliertem Mainboard-Anschluss (160 LEDs) und simuliertem Audio. Nicht auf echter Hardware geprüft: Zonengröße über OpenRGB und die Farbausgabe an den Kolink-Streifen am MSI-Board.
+
+## 1.22.1 – Streifen: Startpunkt und Lauflicht
+
+Beim Einrichten wird gewählt, wo die Kette beginnt (links unten oder rechts unten) und ob auch die Unterkante belegt ist; „So aufteilen“ legt Reihenfolge und Laufrichtung passend an. Standard ist jetzt ohne Unterkante (2 m Streifen reichen beim G9 nicht für alle vier Kanten).
+„Lauflicht“ statt „Anblinken“: Ein Lichtpunkt wandert durch den Abschnitt – an der Hardware und gleichzeitig in der Vorschau. So ist sichtbar, ob Kante und Richtung stimmen; der Haken ⇄ dreht die Richtung eines Abschnitts um (er ändert nicht, welche LEDs dazugehören).
+
+## 1.22.2 – Zwei gespiegelte Streifen (Y-Kabel)
+
+Hängen zwei Streifen am selben Datensignal (Y-Kabel/Splitter), zeigen beide dasselbe und der Anschluss hat nur die LEDs eines Streifens. Mit „Zwei Streifen zeigen dasselbe (Y-Kabel)“ beschreiben die Abschnitte die rechte Hälfte (oben/unten nur bis zur Mitte); der zweite Streifen erscheint spiegelbildlich links – in Editor, Bühne, Gesamtansicht und bei den Bereichen im Effekt-Labor. Screen Sync mittelt für jede LED den rechten und den gespiegelten linken Bildrand. Hinweis im Editor, die Zonengröße auf die LEDs eines Streifens zu setzen.
+
+## 1.22.3 – Streifen oben und unten
+
+Neue Anbringung „Oben + unten, gleiche Richtung“ und „Oben + unten, gegenläufig“: zwei Streifen am selben Signal, einer an der oberen, einer an der unteren Kante der Monitorrückseite. Der Abschnitt beschreibt den oberen Streifen über die volle Breite, der untere zeigt dasselbe an derselben (bzw. gespiegelten) Stelle. Screen Sync mittelt oberen und unteren Bildrand. Die Anbringung wird im Editor als erste Frage gewählt.
+
+## 1.22.4 – Weiche Übergänge für die Streifen
+
+Die Streifen leuchten großflächig an die Wand; harte Farb- und Helligkeitssprünge (Szenenwechsel, Lauflichter, Beat-Effekte) wirken dort unruhig. Neue Einstellung „Weiche Übergänge“ je Streifen (0–2 s, Standard 0,45 s): Jede Streifen-LED gleitet mit dieser Zeitkonstante zur neuen Farbe. Gilt für alle Szenen, ohne sie zu verändern; andere Geräte bleiben unverändert, Lauflicht und Anblinken bleiben exakt. Geprüft im Demo-Modus (Szenenwechsel: Übergang über ~1 s statt Sprung).
+
+## 1.23.0 – Premium-Ausbau, Phase 1: Arbeitsplatz nach Referenzfotos
+
+Die Gesamtansicht ist nach den Fotos des echten Arbeitsplatzes neu aufgebaut (Blender-Szene `tools/photo-render/desk2.py`):
+
+- **Schreibtisch** statt runder Plattform: rechteckig, 180 × 80 cm, mattschwarz mit feiner Struktur, 25 mm Platte, helle Tischbeine wie im Foto. Alle Geräte liegen vollständig auf der Platte; das Mauspad (MM700, 93 × 40 cm) liegt mit Abstand zur Vorderkante.
+- **Wand** dahinter: dezente Raufaser, im Grundbild nur schwach sichtbar; Monitorrückseite (Mitte) etwa 15 cm davor.
+- **Odyssey G9**: flache, leicht trapezförmige Aluminium-Bodenplatte statt des V-Fußes, Webcam mittig auf der Oberkante. Bildschirm zeigt weiter das Live-Dashboard.
+- **Neu**: Handballenauflage (schwarz) vor der Tastatur und Maus Logitech MX Master 3S (graphit, ohne RGB) rechts.
+- **Wandlicht der LED-Leisten**: zwei getrennte Lichtquellen auf der Monitorrückseite (oben, unten), je drei Abschnitte. Licht fällt natürlich auf Wand, Tisch, Bodenplatte und Monitor, mit weichem Abfall und Abschattung durch den Monitor – keine rechteckige Farbfläche mehr. Farben kommen aus den tatsächlich ausgegebenen LED-Daten der Streifen (auch gespiegelt oben/unten).
+- **Kamera**: leicht erhöhte Dreiviertelperspektive, die Szene füllt die Vorschau (keine schwarzen Leerflächen; Hardware wird nie abgeschnitten).
+- **Vorschauprofile** Natural / Cinematic / Immersive: verändern nur Studiolicht, Bloom und Wandlicht der Darstellung, nie die Hardwarehelligkeit.
+
+Nicht in dieser Phase: Gehäuse-, Tastatur- und Mauspadmodelle wurden nicht neu modelliert (Phase-Plan: Gehäuse/Infinity-Mirror später); die Isometric-/Blueprint-Ansicht der Gesamtansicht fehlt noch; Maus und Handballenauflage sind nach Fotos angenähert, nicht vermessen.
+
+## 1.24.0 – Phase 2: Ambient Engine
+
+- **Logisches Gerät „Odyssey G9 – Ambient Backlight“** in der Geräteliste: nutzt die Ausgabe des Mainboard-Anschlusses (keine eigene, konkurrierende Ansteuerung), zeigt Anschluss, LED-Zahl, Verkabelung und geschätzten Strom; Klick öffnet den Mapping-Editor.
+- **Verkabelung** im Editor: Seriell (fortlaufende Adressen), Parallel (Y-Kabel, gleiche Daten – Anordnung oben + unten gleich/gegenläufig oder links + rechts), Getrennt (eigener Anschluss je Leiste). Bei paralleler Verkabelung gibt es bewusst nur eine gemeinsame Helligkeit.
+- **Einzel-LED-Test**: Schieberegler wählt eine LED, sie blinkt am Monitor und in der Vorschau.
+- **Helligkeit** je Leisten-Gerät und **je Gerät** (Inspector, „Helligkeit dieses Geräts“) – wirkt auf die Ausgabe, Szenen bleiben unverändert.
+- **Screen Sync für die Leisten**: Abtastfenster an der jeweiligen Bildkante mit einstellbarer Tiefe und Breite (räumliche Glättung), Schwarzfilter (Balken werden übersprungen, es wird weiter innen abgetastet), Kantenwahl bei oben/unten parallelen Leisten (kombiniert, nur oben, nur unten), eigene Sättigung; zeitliche Glättung über „Weiche Übergänge“. Die Bildschirmabtastung passt sich dem Seitenverhältnis an (32:9 → 96 × 27 statt 48 × 27).
+- **Stromgrenze**: Schätzung aus den gesendeten Farben × Strom je LED × physische Leisten; über der Grenze werden alle LEDs der Leisten gleichmäßig gedimmt (gilt auch für Testlicht). Standard 2,5 A, 16,3 mA je LED (Kolink: 1,3 A/80 LEDs).
+- **Räumlicher Effekt „Raumwelle“** und gleichnamige Szene: eine Welle zieht über den ganzen Tisch – hinter dem Monitor links, über Tastatur und Mauspad, ins Gehäuse – auf derselben Koordinatenbasis und Effektzeit für alle Geräte. Bereits vorhanden und weiter genutzt: Boot-Sequenz über alle Geräte, Bass-Welle aus dem Gehäuse, Farbverläufe über den ganzen Tisch, reaktive Tasten.
+
+Geprüft mit Unit-Tests (Stromgrenze inkl. paralleler Leisten, Schwarzfilter/Kantenwahl) und im Demo-Modus. Nicht auf echter Hardware geprüft: Strommessung (es ist eine Schätzung, keine Messung), Bildschirmabtastung 96 × 27 unter Windows.
+
+## 1.25.0 – Phase 3: RØK1N Signature Collection und Szenengalerie
+
+- **18 Signature-Szenen** (Kategorie „Signature“): RØK1N Signature, Founder Gold, Midnight OLED, Arctic Glass, Aurora Borealis, Obsidian, Cyber Tokyo, Solaris, Deep Ocean, Nebula, Emerald, Liquid Chrome, Crimson Reactor, Thermal Pulse, Gaming Immersion, Cinema Sync, Focus Mode, Blackout. Jede Szene hat eine eigene Lichtkomposition je Geräteart (Wand-Leisten, Gehäuse, Tastatur, Mauspad), keine ist eine Regenbogenvariante (per Test geprüft). Thermal Pulse und Gaming Immersion nutzen nur echte Messwerte (CPU-/GPU-Temperatur); Gaming Immersion und Cinema Sync brauchen Screen Sync.
+- **Galerie**: Die Szenenkarten zeigen Vorschaubilder aus dem digitalen Zwilling (Gesamtansicht) statt der kleinen RGB-Modelle. Die Farben rechnet der Server mit denselben Effekten und der echten Geräteanordnung – ohne die Hardware zu berühren (`POST /api/ambient/sceneframe`). Ein einziger unsichtbarer Renderer erzeugt die Bilder nacheinander, nur während die Galerie offen ist; danach bleiben sie im Speicher (keine Last für die Live-Engine).
+- **Animierte Vorschau** (▶ auf der Karte): großer Zwilling mit laufender Szene, Intensität und Geschwindigkeit einstellbar, „Übernehmen“ aktiviert die Szene mit diesen Werten. Bis dahin bleibt die echte Beleuchtung unverändert.
+- **Weiche Szenenwechsel**: Beim Wechsel blendet die Ausgabe aller Geräte in 0,9 s von der alten in die neue Szene über (zusätzlich zu den weichen Übergängen der Leisten).
+- Weiter vorhanden: Favoriten, Duplizieren, Import/Export, gerätebezogene Anpassungen im Studio.
+
+## 1.25.1 – Signature-Galerie mit Cover-Artworks und Szenenpräsentation
+
+- **Cover-Artworks**: Jede Signature-Szene hat ein eigenes, prozedural gestaltetes 16:9-Motiv (`tools/covers.c`, 1600 × 900): Licht-Bänder (Signature), Goldseide (Founder Gold), Bokeh im Schwarz (Midnight OLED), Glassplitter (Arctic Glass), Polarlicht über Bergen (Aurora), Kristallsplitter mit Glut (Obsidian), Neon-Skyline (Cyber Tokyo), Sonnenuntergang über Wasser (Solaris), Lichtströmungen unter Wasser (Deep Ocean), Gasnebel (Nebula), Smaragd-Draperie mit Goldlinie (Emerald), Chrombänder (Liquid Chrome), Reaktorkern (Crimson Reactor), Wärmeinseln (Thermal Pulse), Fluchtpunkt-Streifen (Gaming Immersion), Leinwand mit Lichtsaum (Cinema Sync), ruhige Lichtlinie (Focus Mode), Statuspunkt im Schwarz (Blackout). Übrige und eigene Szenen bekommen eine aus ihrer Palette erzeugte Komposition.
+- **Galerie**: große 16:9-Karten, dezente Bezeichnung, kleine echte Farbpalette, Favorit, elegante Hervorhebung der aktiven Szene, langsamer Zoom und Lichtschimmer beim Überfahren; „Anwenden“ und „Vorschau“ direkt auf der Karte. Unter „Alle“: Signature Collection zuerst, darunter „Weitere Szenen“.
+- **Szenenpräsentation** (Klick auf eine Karte): Das Cover blendet weich in den fotorealistischen Zwilling mit laufender Szene über; Farbpalette, Helligkeit, Effektgeschwindigkeit, Gerät einzeln ansehen (Wand, Gehäuse, Tastatur, Mauspad), Natural/Cinematic/Immersive, Vollbild, „Szene anwenden“. Bis dahin rein virtuell.
+- Die Schreibtisch-Vorschaubilder auf den Karten aus 1.25.0 sind entfernt.
+
+## 1.25.2 – Art Direction Pass der Signature-Cover
+
+- Alle 18 Cover neu gerendert (tools/covers.c): Farbkorrektur pro Szene, Bloom in drei Stufen, dezente Lichtstrahlen zur Lichtquelle, ACES-Tonemapping, Split-Toning, leichte Farbsäume und Filmkorn.
+- Neu gestaltet: Arctic Glass (Glasprismen mit Volumen und Tiefenschärfe), Obsidian (massive Kristallformation, Glut aus der Tiefe), Cyber Tokyo (Bokeh, einzelne Neonröhren, Regen, nasse Spiegelungen), Crimson Reactor (Kern im Rauch statt Ring), Thermal Pulse (aufsteigende Wärmeschlieren), Gaming Immersion (Lichtspuren), Deep Ocean (ruhigere Kaustik).
+- Hover-Animation je Cover nach Bewegungscharakter der Szene (fließen, atmen, pulsieren, funkeln, Lauflicht, Bildschirm, Wärme) – reine CSS-Darstellung, steuert keine Hardware. Bei „Bewegung reduzieren" aus.
+- Layout, Paletten und Live-Vorschau im digitalen Zwilling unverändert.

@@ -20,6 +20,26 @@ export function usePreviewLight(): [number, (v: number) => void] {
   useEffect(() => { const f = () => setV(getPreviewLight()); pvSubs.add(f); return () => { pvSubs.delete(f); }; }, []);
   return [v, setPreviewLight];
 }
+/* Beleuchtungsprofil der Vorschau (nur Darstellung, nie die echte Hardwarehelligkeit) */
+export type PvProfile = 'natural' | 'cinematic' | 'immersive';
+export const PV_PROFILES: Record<PvProfile, { label: string; hint: string; studio: number; led: number; bloom: number; strip: number }> = {
+  natural: { label: 'Natural', hint: 'Lichtverhältnisse wie am echten Arbeitsplatz', studio: 1.0, led: 1.0, bloom: 0.7, strip: 1.0 },
+  cinematic: { label: 'Cinematic', hint: 'Kontrastreich, dunkler Raum, hochwertige Reflexionen', studio: 0.62, led: 1.12, bloom: 1.0, strip: 0.9 },
+  immersive: { label: 'Immersive', hint: 'Großflächigeres, intensiveres Licht an der Wand', studio: 0.8, led: 1.3, bloom: 1.25, strip: 1.9 },
+};
+const PP_KEY = 'rok1n.preview.profile';
+export function getPvProfile(): PvProfile { try { const v = localStorage.getItem(PP_KEY); return v === 'cinematic' || v === 'immersive' ? v : 'natural'; } catch { return 'natural'; } }
+export function setPvProfile(v: PvProfile) { try { localStorage.setItem(PP_KEY, v); } catch { /* egal */ } pvSubs.forEach(f => f()); }
+export function PreviewProfilePicker() {
+  const [p, setP] = useState(getPvProfile);
+  useEffect(() => { const f = () => setP(getPvProfile()); pvSubs.add(f); return () => { pvSubs.delete(f); }; }, []);
+  return (
+    <div className="as-pvprofile" role="group" aria-label="Beleuchtungsprofil der Vorschau" title="Verändert nur die Darstellung, nicht die Helligkeit der echten LEDs">
+      {(Object.keys(PV_PROFILES) as PvProfile[]).map(k => <button key={k} aria-pressed={p === k} title={PV_PROFILES[k].hint} onClick={() => setPvProfile(k)}>{PV_PROFILES[k].label}</button>)}
+    </div>
+  );
+}
+
 export function PreviewLightSlider() {
   const [v, set] = usePreviewLight();
   return (

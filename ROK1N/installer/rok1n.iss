@@ -3,7 +3,7 @@
 ; Messdaten in %LOCALAPPDATA%\ROK1N bleiben auf Wunsch erhalten.
 
 #ifndef AppVersion
-  #define AppVersion "1.22.0"
+  #define AppVersion "1.25.2"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\artifacts\ROK1N"

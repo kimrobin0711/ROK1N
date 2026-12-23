@@ -1,7 +1,7 @@
 {
   "name": "rok1n-web",
   "private": true,
-  "version": "1.22.0",
+  "version": "1.25.2",
   "type": "module",
   "scripts": {
     "dev": "vite",

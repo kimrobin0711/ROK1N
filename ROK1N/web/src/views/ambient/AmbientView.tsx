@@ -13,7 +13,7 @@ import { SettingsDrawer } from './SettingsDrawer';
 import { Studio } from './Studio';
 
 type Tab = 'studio' | 'scenes' | 'lab' | 'auto';
-export type Detail = { kind: 'keyboard' | 'fans' | 'leds'; id: string };
+export type Detail = { kind: 'keyboard' | 'fans' | 'leds'; id: string; zone?: string };
 const TABS: [Tab, string][] = [['studio', 'Studio'], ['scenes', 'Szenen'], ['lab', 'Effekt-Labor'], ['auto', 'Automationen']];
 const ls = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* egal */ } };
@@ -62,7 +62,7 @@ export function AmbientView() {
         {tab === 'auto' && <Automations st={st} />}
       </main>
       {detail && dev && detail.kind === 'keyboard' && <KeyboardEditor st={st} d={dev} qwertz={qwertz} advanced={advanced} onClose={() => setDetail(null)} />}
-      {detail && dev && detail.kind === 'fans' && <FanEditor st={st} d={dev} onClose={() => setDetail(null)} />}
+      {detail && dev && detail.kind === 'fans' && <FanEditor st={st} d={dev} zone={detail.zone} onClose={() => setDetail(null)} />}
       {detail && dev && detail.kind === 'leds' && <LedDetail st={st} id={dev.id} onClose={() => setDetail(null)} />}
       {settings && <SettingsDrawer st={st} onClose={() => setSettings(false)} qwertz={qwertz} setQwertz={v => { setQwertz(v); lsSet('rok1n.amb.qwertz', v ? '1' : '0'); }} />}
       {confirm && (

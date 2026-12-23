@@ -77,9 +77,10 @@ public sealed class WasapiAudioCapture : IAudioCapture
 /// </summary>
 public sealed class GdiScreenCapture : IScreenCapture
 {
-    private const int W = 48, H = 27;
+    private const int H = 27;   // Breite folgt dem Seitenverhältnis: 16:9 → 48, 32:9 (5120 × 1440) → 96
+    private int W = 48;
     private Thread? _t; private volatile bool _stop;
-    private readonly byte[] _ema = new byte[W * H * 3]; private bool _has;
+    private byte[] _ema = new byte[48 * H * 3]; private bool _has;
     public bool Running => _t is not null;
     public bool Simulated => false;
     public string? Error { get; private set; }
@@ -98,6 +99,8 @@ public sealed class GdiScreenCapture : IScreenCapture
     {
         var mons = EnumMonitors(); if (mons.Count == 0) { Error = "Kein Bildschirm gefunden"; return; }
         var r = mons[Math.Clamp(monitor, 0, mons.Count - 1)];
+        var aspect = (r.Right - r.Left) / (double)Math.Max(1, r.Bottom - r.Top);
+        W = Math.Clamp((int)Math.Round(H * aspect), 32, 112); _ema = new byte[W * H * 3];
         IntPtr src = GetDC(IntPtr.Zero), dst = CreateCompatibleDC(src), bmp = CreateCompatibleBitmap(src, W, H), old = SelectObject(dst, bmp);
         SetStretchBltMode(dst, 4 /* HALFTONE */); SetBrushOrgEx(dst, 0, 0, IntPtr.Zero);
         var bi = new BITMAPINFO { biSize = 40, biWidth = W, biHeight = -H, biPlanes = 1, biBitCount = 32 };

@@ -16,7 +16,7 @@ export function Studio({ st, target, setTarget, advanced, openDetail, askEnable,
 }) {
   return (
     <div className="as-studio">
-      <DeviceColumn st={st} target={target} setTarget={setTarget} />
+      <DeviceColumn st={st} target={target} setTarget={setTarget} openDetail={openDetail} />
       <Stage st={st} target={target} onSelect={setTarget} qwertz={qwertz} />
       <BottomBar st={st} askEnable={askEnable} />
       <Inspector st={st} target={target} advanced={advanced} openDetail={openDetail} />
@@ -29,7 +29,7 @@ export function Studio({ st, target, setTarget, advanced, openDetail, askEnable,
 }
 
 /* ================= Linke Spalte: Geräte ================= */
-function DeviceColumn({ st, target, setTarget }: { st: AmbientState; target: string; setTarget: (t: string) => void }) {
+function DeviceColumn({ st, target, setTarget, openDetail }: { st: AmbientState; target: string; setTarget: (t: string) => void; openDetail: (d: Detail) => void }) {
   const desk = st.devices.filter(d => !d.inCase), pc = st.devices.filter(d => d.inCase);
   const or = st.providers.find(p => p.id === 'openrgb');
   const disp = st.displays?.[0];
@@ -50,6 +50,14 @@ function DeviceColumn({ st, target, setTarget }: { st: AmbientState; target: str
               <span style={{ minWidth: 0 }}><div className="as-dev-name">{disp.name || 'Monitor'}</div><div className="as-dev-meta"><span className="as-dot" />Beleuchtung nicht steuerbar</div></span>
             </button>
           )}
+          {(st.settings.strips ?? []).map(c => { const d = st.devices.find(x => x.id === c.deviceId); const z = d?.zones.find(q => q.name === c.zone); if (!d || !z) return null;
+            const pw = st.stripPower?.[`${d.id}|${z.name}`];
+            return (
+              <button key={c.deviceId + c.zone} className="as-dev logical" onClick={() => openDetail({ kind: 'fans', id: d.id, zone: c.zone })} style={{ cursor: 'pointer' }} title="Logisches Gerät: nutzt die Ausgabe des Mainboard-Anschlusses, keine eigene Ansteuerung">
+                <span className="as-dev-thumb"><I.monitor /></span>
+                <span style={{ minWidth: 0 }}><div className="as-dev-name">{c.name}</div>
+                  <div className="as-dev-meta"><span className="as-dot ok" />{z.name} · {z.count} LEDs{c.mirror ? ' · 2 Leisten parallel' : ''}{pw ? ` · ≈ ${pw.amps.toLocaleString('de-DE', { maximumFractionDigits: 1 })} A${pw.limited ? ' (begrenzt)' : ''}` : ''}</div></span>
+              </button>); })}
         </div>
       </div>
       <div className="as-devs-foot">
@@ -146,6 +154,7 @@ function Inspector({ st, target, advanced, openDetail }: { st: AmbientState; tar
         {dev && <div className="as-row wrap" style={{ gap: 6 }}><SupportBadge d={dev} />{dev.directCapable ? null : <span className="as-badge bad">kein Echtzeit-Modus</span>}<span className="as-grow" />
           {dev.directCapable && (dev.type === 'Keyboard' || dev.type === 'Keypad') && <button className="as-btn sm" onClick={() => openDetail({ kind: 'keyboard', id: dev.id })}><I.keyboard />Tastatur-Editor</button>}
           {dev.directCapable && dev.zones.some(z => z.kind !== 'matrix' && z.count >= 3) && dev.inCase && <button className="as-btn sm" onClick={() => openDetail({ kind: 'fans', id: dev.id })}><I.fan />Lüfter &amp; Streifen</button>}</div>}
+        {dev && dev.directCapable && <DeviceBrightness st={st} id={dev.id} />}
         {!blocked && (
           <div className={`as-follow${following ? '' : ' own'}`}>
             <span>{following ? <>Folgt der Szene <b style={{ color: 'var(--ink)' }}>{sc?.name}</b></> : target === 'all' ? 'Eigene Einstellung für alle Geräte' : 'Eigene Einstellung für dieses Ziel'}</span>
@@ -309,4 +318,10 @@ function MonitorInfo({ st }: { st: AmbientState }) {
       </div>
     </aside>
   );
+}
+
+/** Helligkeit je Gerät: wirkt auf die Ausgabe zusätzlich zur Szene (Szenen bleiben unverändert). */
+function DeviceBrightness({ st, id }: { st: AmbientState; id: string }) {
+  const v = Math.round((st.settings.deviceBrightness?.[id] ?? 1) * 100);
+  return <Slider label="Helligkeit dieses Geräts" value={v} min={0} max={100} fmt={x => `${x} %`} onChange={x => void ambient.post('/api/ambient/devicebrightness', { deviceId: id, brightness: x / 100 })} />;
 }
