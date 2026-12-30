@@ -1,0 +1,51 @@
+{
+ "model": "gt1-1.46.0",
+ "generated": "2026-12-30",
+ "packages": {
+  "rt/case-v1": {
+   "label": "Echtzeit-3D",
+   "model": "gt1-1.46.0",
+   "sha": "599e8976d43c"
+  },
+  "rt/desk-v1": {
+   "label": "Arbeitsplatz Echtzeit-3D",
+   "model": "gt1-1.46.0",
+   "sha": "0ea8f568e128"
+  },
+  "case-v1/cinematic": {
+   "label": "Foto Cinematic",
+   "model": "gt1-1.46.0",
+   "sha": "40437ce7b018"
+  },
+  "case-v1/editor": {
+   "label": "Foto Innenansicht",
+   "model": "gt1-1.46.0",
+   "sha": "a7c2047036b5"
+  },
+  "case-v1/explode": {
+   "label": "Explosionsansicht",
+   "model": "gt1-1.46.0",
+   "sha": "41a037d4905a"
+  },
+  "desk-v2/cinematic": {
+   "label": "Arbeitsplatz (Foto)",
+   "model": "gt1-1.46.0",
+   "sha": "a4ddd1731e8d"
+  },
+  "showcase": {
+   "label": "Showcase-Nahaufnahmen",
+   "model": "gt1-1.46.0",
+   "sha": "f3757208cad6"
+  },
+  "var-compact": {
+   "label": "Variante Kompakt",
+   "model": "variante",
+   "sha": "6517d2483394"
+  },
+  "var-tower": {
+   "label": "Variante Tower",
+   "model": "variante",
+   "sha": "522cf4fa3c4e"
+  }
+ }
+}

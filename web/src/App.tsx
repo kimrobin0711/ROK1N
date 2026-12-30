@@ -1,3 +1,4 @@
+import { PerfPill } from './views/PerfLog';
 import { useEffect, useState, type ReactNode } from 'react';
 import { store, useStore } from './lib/store';
 import { api } from './lib/api';
@@ -12,7 +13,9 @@ import { CommandCenter } from './views/CommandCenter';
 import { GamingView } from './views/Gaming';
 import { LabView } from './views/Lab';
 import { ThermalView } from './views/Thermal';
-import { AmbientView } from './views/Ambient';
+import { TwinStudioView } from './views/TwinStudio';
+import { ShowcaseView } from './views/Showcase';
+import { AmbientView } from './views/ambient/AmbientView';
 import { EnergyView } from './views/Energy';
 import { HistoryView } from './views/History';
 import { SystemsView } from './views/Systems';
@@ -32,6 +35,7 @@ const NAV: { path: string; label: string; icon: () => ReactNode }[] = [
   { path: '/lab', label: 'Lab', icon: Icon.lab },
   { path: '/thermal', label: 'Thermal', icon: Icon.thermal },
   { path: '/ambient', label: 'Ambient', icon: Icon.ambient },
+  { path: '/twin', label: 'Twin', icon: Icon.twin },
   { path: '/energy', label: 'Energie', icon: Icon.energy },
   { path: '/history', label: 'Verlauf', icon: Icon.history },
   { path: '/systems', label: 'Systeme', icon: Icon.systems },
@@ -146,6 +150,8 @@ export function App() {
       case '/lab': return <LabView />;
       case '/thermal': return <ThermalView />;
       case '/ambient': return <AmbientView />;
+      case '/twin': return <TwinStudioView />;
+      case '/showcase': return <ShowcaseView />;
       case '/energy': return <EnergyView />;
       case '/history': return <HistoryView />;
       case '/systems': return <SystemsView />;
@@ -154,8 +160,9 @@ export function App() {
       default: return <CommandCenter />;
     }
   })();
-  const scroll = !['/', '/cockpit', '/gaming', '/thermal', '/ambient'].includes(path);
+  const scroll = !['/', '/cockpit', '/gaming', '/thermal', '/ambient', '/showcase'].includes(path);
 
+  if (path === '/showcase') return <><main className="main showcase-full">{view}</main><OledGuard /><PerfPill /></>;   // Präsentationsmodus ohne Navigation
   return (
     <>
       <div className="backdrop" />
@@ -163,6 +170,7 @@ export function App() {
         <Rail path={path} />
         <TopBar />
         <main className={`main ${scroll ? 'scroll' : ''}`} key={path}>{view}</main>
+        <PerfPill />
       </div>
       <div className="scan" />
       <OledGuard />

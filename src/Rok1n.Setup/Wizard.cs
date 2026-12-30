@@ -34,8 +34,10 @@ internal sealed class Wizard : Form
         try { using var s = typeof(Wizard).Assembly.GetManifestResourceStream("rok1n.ico"); if (s is not null) Icon = new Icon(s); } catch { }
 
         _installed = Installer.InstalledVersion(_opt.InstallDir);
-        _opt.Autostart = Installer.AutostartOn();
+        _opt.Autostart = Installer.AutostartOn() || Rok1n.Core.Setup.AdminAutostart.Exists();
+        _opt.AdminAutostart = Rok1n.Core.Setup.AdminAutostart.Exists();
         _opt.PawnIo = !Installer.PawnIoInstalled();
+        _opt.OpenRgb = Installer.OpenRgbExe() is null;
         _opt.PerfGroup = !Installer.InPerfGroup();
         _opt.SensorPanel = Installer.HasPortraitScreen();
 
@@ -228,12 +230,15 @@ internal sealed class Wizard : Form
         Row("Startmenü-Eintrag", "RØK1N im Startmenü und in der Windows-Suche.", _opt.StartMenu, v => _opt.StartMenu = v);
         Row("Desktop-Verknüpfung", "Symbol auf dem Desktop.", _opt.DesktopShortcut, v => _opt.DesktopShortcut = v);
         Row("Mit Windows starten", "Startet nach der Anmeldung im Hintergrund (Symbol im Infobereich).", _opt.Autostart, v => _opt.Autostart = v);
+        Row("… und dabei mit Adminrechten", "Ohne Nachfrage über die Aufgabenplanung. Nötig für Lüftersteuerung, alle Sensoren und Mainboard-RGB. Wirkt nur zusammen mit „Mit Windows starten“.", _opt.AdminAutostart, v => _opt.AdminAutostart = v, admin: true);
         var pawn = Installer.PawnIoInstalled();
         Row("CPU-Temperaturen und Mainboard-Werte", pawn ? "PawnIO-Treiber ist bereits installiert." : "Installiert den signierten PawnIO-Treiber (ersetzt den unsicheren WinRing0). Wird von GitHub geladen.", _opt.PawnIo, v => _opt.PawnIo = v, admin: !pawn, enabled: !pawn);
         var perf = Installer.InPerfGroup();
         Row("FPS-Messung freischalten", perf ? "Ist bereits eingerichtet." : "Nimmt dein Konto in die Gruppe „Leistungsprotokollbenutzer“ auf. Wirkt nach dem nächsten Abmelden.", _opt.PerfGroup, v => _opt.PerfGroup = v, admin: !perf, enabled: !perf);
         if (Installer.HasPortraitScreen())
             Row("Sensor-Panel auf dem Hochkant-Monitor", "Zeigt die Werte bildschirmfüllend auf dem hochkant gedrehten Bildschirm.", _opt.SensorPanel, v => _opt.SensorPanel = v);
+        var orgb = Installer.OpenRgbExe();
+        Row("OpenRGB für Ambient Studio", orgb is not null ? "OpenRGB ist bereits installiert." : $"Lädt OpenRGB {Installer.OpenRgbVersion} (kostenlos, Open Source) von codeberg.org und installiert es. Nötig, damit RØK1N Tastatur, Mauspad und ARGB steuern kann.", _opt.OpenRgb, v => _opt.OpenRgb = v, admin: orgb is null, enabled: orgb is null);
         Row("Zugriff vom Handy vorbereiten", "Firewall-Regel nur für private Netzwerke. Der Zugriff selbst bleibt aus, bis du ihn in RØK1N einschaltest.", _opt.Firewall, v => _opt.Firewall = v, admin: true);
 
         var hint = Para("Für Schritte mit „Administrator“ fragt Windows einmal nach. Lehnst du ab, wird der Rest trotzdem installiert.", _content.ClientSize.Height - S(26), null, 9f);

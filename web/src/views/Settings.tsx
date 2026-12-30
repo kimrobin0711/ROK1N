@@ -1,3 +1,5 @@
+import { PerfLogSection } from './PerfLog';
+import { useTwinPerf } from '../lib/twinPerf';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { MODE_LABEL, type CockpitMode } from '../lib/cockpit';
 import { WIDGETS } from '../widgets/registry';
@@ -303,7 +305,11 @@ export function SettingsView() {
 
       <section id="windows" className="section"><h2>Windows</h2>
         {desktop.available && d ? <>
-          <Row label="Mit Windows starten"><Switch on={d.autostart} onChange={v => desktop.send('autostart', v)} /></Row>
+          <Row label="Mit Windows starten" hint="„Mit Adminrechten“ startet ohne Nachfrage über die Aufgabenplanung – nötig für Lüftersteuerung, alle Sensoren und Mainboard-RGB. Beim Umstellen fragt Windows einmal nach.">
+            <select className="input" value={d.autostartMode ?? (d.autostart ? 'normal' : 'off')} onChange={e => desktop.send('autostartMode', e.target.value)}>
+              <option value="off">Aus</option><option value="normal">Normal</option><option value="admin">Mit Adminrechten (ohne Nachfrage)</option>
+            </select>
+          </Row>
           <Row label="Minimiert im Infobereich starten"><Switch on={d.startMinimized} onChange={v => desktop.send('startMinimized', v)} /></Row>
           <Row label="Immer im Vordergrund"><Switch on={d.alwaysOnTop} onChange={v => desktop.send('alwaysOnTop', v)} /></Row>
           <Row label="Windows-Benachrichtigungen bei Warnungen"><Switch on={d.notifications} onChange={v => desktop.send('notifications', v)} /></Row>
@@ -342,6 +348,9 @@ export function SettingsView() {
           <div><span className="lbl">UI-Renderzeit</span><b className="num">{num(renderStats.frameMs, 2)} ms/Frame</b></div>
           <div><span className="lbl">Clients</span><b className="num">{self?.clients ?? '—'}</b></div>
         </div>
+        <TwinPerfRow />
+        <h3 className="set-sub">Leistungsmessung</h3>
+        <PerfLogSection version={st.status?.version ?? "?"} />
         {st.status?.engine?.lastError && <div className="note warn" style={{ marginTop: 12 }}>Letzter Messfehler: {st.status.engine.lastError}</div>}
         {st.status?.logFile && <p className="dim small" style={{ marginTop: 10 }}>Protokoll: <code>{st.status.logFile}</code></p>}
         {st.status?.engine?.timings && st.status.engine.timings.length > 0 && (
@@ -367,6 +376,20 @@ export function SettingsView() {
         <p className="dim small">Zur Überwachung: RØK1N ändert keine Spannungen, Taktraten, BIOS-Einstellungen oder Power Limits. Einzige Ausnahme sind Mainboard-Lüfter im ausdrücklich eingeschalteten Expertenmodus. Alle Daten bleiben lokal.</p>
         <p className="dim small">Enthaltene Komponenten: LibreHardwareMonitorLib (MPL-2.0), PresentMon (MIT, optional), React (MIT), Chakra Petch & Saira (SIL OFL 1.1), qrcode-generator (MIT), Microsoft.Data.Sqlite (MIT).</p>
       </section>
+    </div>
+  );
+}
+
+/** Ressourcen des digitalen Zwillings (nur geöffnete Ansichten; unsichtbare Ansichten pausieren) */
+function TwinPerfRow() {
+  const p = useTwinPerf();
+  return (
+    <div className="diag" style={{ marginTop: 10 }}>
+      <div><span className="lbl">Zwilling: Ansichten</span><b className="num">{p.views}</b><small className="dim">gerade geöffnet</small></div>
+      <div><span className="lbl">Zwilling: Neuzeichnen</span><b className="num">{num(p.drawsPerSec, 1)} /s</b><small className="dim">nur bei Änderung</small></div>
+      <div><span className="lbl">Zwilling: Zeichendauer</span><b className="num">{p.drawsPerSec > 0 ? `${num(p.avgMs, 2)} ms` : '—'}</b></div>
+      <div><span className="lbl">Zwilling: Grafikspeicher</span><b className="num">≈{num(p.texMb, 0)} MB</b><small className="dim">Texturen, geschätzt · max. ≈{num(p.maxTexMb, 0)} MB</small></div>
+      <div><span className="lbl">Zwilling seit Start</span><b className="num">{num(p.totalDraws)} Bilder</b><small className="dim">{p.totalDraws ? `Ø ${num(p.totalAvgMs, 2)} ms · max. ${num(p.maxMs, 1)} ms` : 'noch nicht geöffnet'}</small></div>
     </div>
   );
 }

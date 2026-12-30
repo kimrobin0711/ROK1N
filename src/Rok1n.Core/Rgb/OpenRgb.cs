@@ -13,7 +13,7 @@ public sealed class OpenRgbClient : IDisposable
 {
     public const uint ClientProtocol = 3;
     private const int RequestControllerCount = 0, RequestControllerData = 1, RequestProtocolVersion = 40, SetClientName = 50, DeviceListUpdated = 100;
-    private const int UpdateLeds = 1050, SetCustomMode = 1100, UpdateMode = 1101;
+    private const int ResizeZoneId = 1000, UpdateLeds = 1050, SetCustomMode = 1100, UpdateMode = 1101;
     private const uint ModeFlagPerLed = 1 << 5, ModeFlagBrightness = 1 << 4, ModeFlagManualSave = 1 << 8, ModeFlagAutoSave = 1 << 9;
 
     private TcpClient? _tcp;
@@ -85,6 +85,14 @@ public sealed class OpenRgbClient : IDisposable
     }
 
     public void SetDirect(int index) => Send((uint)index, SetCustomMode, []);
+
+    /// <summary>Zonengröße in OpenRGB ändern (offizielle SDK-Anfrage; OpenRGB speichert die Größe selbst). Schreibt nichts ins Gerät.</summary>
+    public void ResizeZone(int index, int zone, int size)
+    {
+        var buf = new byte[8];
+        BinaryPrimitives.WriteInt32LittleEndian(buf, zone); BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(4), size);
+        Send((uint)index, ResizeZoneId, buf);
+    }
 
     public void SetLeds(int index, ReadOnlySpan<Rgb> colors)
     {
@@ -194,7 +202,7 @@ public sealed class OpenRgbClient : IDisposable
         var numZones = r.U16();
         for (int i = 0; i < numZones; i++)
         {
-            var zname = r.Str(); var ztype = r.I32(); r.U32(); r.U32(); var count = (int)r.U32();
+            var zname = r.Str(); var ztype = r.I32(); var zmin = (int)r.U32(); var zmax = (int)r.U32(); var count = (int)r.U32();
             var mlen = r.U16(); int mw = 0, mh = 0; uint[]? map = null;
             if (mlen > 0)
             {
@@ -204,7 +212,7 @@ public sealed class OpenRgbClient : IDisposable
             }
             if (proto >= 4) { var ns = r.U16(); for (int s = 0; s < ns; s++) { r.Str(); r.I32(); r.U32(); r.U32(); } }
             if (proto >= 5) r.U32();
-            c.Zones.Add(new RgbGeometry.ZoneInput(zname, ztype switch { 0 => "single", 2 => "matrix", _ => "linear" }, count, mw, mh, map));
+            c.Zones.Add(new RgbGeometry.ZoneInput(zname, ztype switch { 0 => "single", 2 => "matrix", _ => "linear" }, count, mw, mh, map, zmin, zmax));
         }
         var numLeds = r.U16();
         for (int i = 0; i < numLeds; i++) { c.LedNames.Add(r.Str()); r.U32(); }

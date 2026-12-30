@@ -21,6 +21,10 @@ internal sealed class InstallOptions
     public bool PerfGroup { get; set; } = true;
     public bool Firewall { get; set; }
     public bool SensorPanel { get; set; }
+    /// <summary>OpenRGB für AMBIENT STUDIO herunterladen und installieren.</summary>
+    public bool OpenRgb { get; set; }
+    /// <summary>Autostart mit Adminrechten (Aufgabenplanung) statt normalem Autostart.</summary>
+    public bool AdminAutostart { get; set; }
 }
 
 /// <summary>Ein Ergebnis für die Abschlussseite.</summary>
@@ -34,6 +38,10 @@ internal sealed class AdminRequest
     public string? FirewallExe { get; set; }
     /// <summary>RØK1N läuft mit Adminrechten: im erhöhten Schritt beenden (App, Agent, Wächter, PresentMon aus diesem Ordner).</summary>
     public string? StopDir { get; set; }
+    public string? OpenRgbMsi { get; set; }
+    public string? AdminAutostartExe { get; set; }
+    public string? AdminAutostartUser { get; set; }
+    public bool AdminAutostartDelete { get; set; }
 }
 
 /// <summary>
@@ -45,6 +53,9 @@ internal static class Installer
     public const string AppName = "RØK1N";
     public const string FirewallRule = "RØK1N (Heimnetz)";
     public const string PawnIoUrl = "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe";
+    /// <summary>OpenRGB (GPL-2.0, openrgb.org) – feste Version, damit RØK1N nur eine geprüfte Protokollversion erwartet.</summary>
+    public const string OpenRgbVersion = "1.1";
+    public const string OpenRgbUrl = "https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_Windows_64_8e16de2.msi";
     private const string PerfLogUsersSid = "S-1-5-32-559";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ROK1N";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -58,6 +69,32 @@ internal static class Installer
         if (!File.Exists(exe)) return null;
         try { var v = FileVersionInfo.GetVersionInfo(exe); return $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}"; } catch { return "?"; }
     }
+    /// <summary>Pfad zu einer vorhandenen OpenRGB-Installation (oder null).</summary>
+    public static string? OpenRgbExe()
+    {
+        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
+        {
+            var p = Path.Combine(root, "OpenRGB", "OpenRGB.exe");
+            if (File.Exists(p)) return p;
+        }
+        try
+        {
+            foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
+            {
+                using var k = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+                if (k is null) continue;
+                foreach (var n in k.GetSubKeyNames())
+                {
+                    using var sk = k.OpenSubKey(n);
+                    if (sk?.GetValue("DisplayName") is string dn && dn.StartsWith("OpenRGB", StringComparison.OrdinalIgnoreCase)
+                        && sk.GetValue("InstallLocation") is string loc && File.Exists(Path.Combine(loc, "OpenRGB.exe"))) return Path.Combine(loc, "OpenRGB.exe");
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public static bool PawnIoInstalled() { try { using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO"); return k is not null; } catch { return false; } }
     public static bool InPerfGroup() { using var id = WindowsIdentity.GetCurrent(); return id.Groups?.Any(g => g.Value == PerfLogUsersSid) == true; }
     public static bool AutostartOn() { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("ROK1N") is string; }
@@ -102,7 +139,7 @@ internal static class Installer
         status("Verknüpfungen werden angelegt …"); progress(0.72);
         if (o.StartMenu) results.Add(Try("Startmenü-Eintrag", () => Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "RØK1N.lnk"), exe, dir)));
         if (o.DesktopShortcut) results.Add(Try("Desktop-Verknüpfung", () => Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "RØK1N.lnk"), exe, dir)));
-        results.Add(Try(o.Autostart ? "Start mit Windows eingeschaltet" : "Start mit Windows aus", () => SetAutostart(o.Autostart, exe)));
+        results.Add(Try(o.Autostart && !o.AdminAutostart ? "Start mit Windows eingeschaltet" : o.AdminAutostart ? "Normaler Autostart ersetzt" : "Start mit Windows aus", () => SetAutostart(o.Autostart && !o.AdminAutostart, exe)));
         results.Add(Try("In „Apps & Features“ eingetragen", () => RegisterUninstall(dir, exe)));
         if (o.SensorPanel)
             results.Add(Try("Sensor-Panel auf dem Hochkant-Monitor", () => InstallPayload.MergeDesktopSettings(Path.Combine(dir, "data"), new Dictionary<string, JsonNode?> { ["PanelVisible"] = true, ["PanelScreen"] = -1 })));
@@ -111,18 +148,36 @@ internal static class Installer
         var req = new AdminRequest();
         if (o.PerfGroup && !InPerfGroup()) { using var id = WindowsIdentity.GetCurrent(); req.UserSid = id.User?.Value; }
         if (o.Firewall) req.FirewallExe = exe;
+        if (o.Autostart && o.AdminAutostart) { req.AdminAutostartExe = exe; req.AdminAutostartUser = WindowsIdentity.GetCurrent().Name; }
+        else if (Rok1n.Core.Setup.AdminAutostart.Exists()) req.AdminAutostartDelete = true;
         if (o.PawnIo && !PawnIoInstalled())
         {
             status("PawnIO-Treiber wird heruntergeladen …"); progress(0.76);
             try { req.PawnIoSetup = await DownloadAsync(PawnIoUrl, Path.Combine(Path.GetTempPath(), "ROK1N-PawnIO_setup.exe"), p => progress(0.76 + 0.12 * p)); }
             catch (Exception ex) { results.Add(new("PawnIO-Treiber", false, "Download fehlgeschlagen: " + ex.Message + " – später unter pawnio.eu installieren.")); }
         }
-        if (req.UserSid is not null || req.FirewallExe is not null || req.PawnIoSetup is not null)
+        if (o.OpenRgb && OpenRgbExe() is null)
+        {
+            status($"OpenRGB {OpenRgbVersion} wird heruntergeladen …"); progress(0.82);
+            try
+            {
+                var msi = await DownloadAsync(OpenRgbUrl, Path.Combine(Path.GetTempPath(), $"ROK1N-OpenRGB_{OpenRgbVersion}.msi"), p => progress(0.82 + 0.07 * p));
+                // Plausibilität: Windows-Installer-Paket (OLE-Verbunddatei), nicht etwa eine Fehlerseite
+                var head = new byte[8];
+                await using (var f = File.OpenRead(msi)) { _ = await f.ReadAsync(head); }
+                if (!head.AsSpan().SequenceEqual(new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }) || new FileInfo(msi).Length < 2_000_000)
+                    throw new InvalidDataException("Die geladene Datei ist kein gültiges Installationspaket");
+                req.OpenRgbMsi = msi;
+            }
+            catch (Exception ex) { results.Add(new("OpenRGB", false, "Download fehlgeschlagen: " + ex.Message + " – später von openrgb.org installieren.")); }
+        }
+        if (req.UserSid is not null || req.FirewallExe is not null || req.PawnIoSetup is not null || req.OpenRgbMsi is not null || req.AdminAutostartExe is not null || req.AdminAutostartDelete)
         {
             status("Windows fragt jetzt nach Administratorrechten …"); progress(0.9);
             results.AddRange(await Task.Run(() => RunAdmin(req)));
         }
         if (req.PawnIoSetup is not null) try { File.Delete(req.PawnIoSetup); } catch { }
+        if (req.OpenRgbMsi is not null) try { File.Delete(req.OpenRgbMsi); } catch { }
 
         progress(1); status("Fertig.");
         return results;
@@ -286,6 +341,19 @@ internal static class AdminTasks
                 Add("FPS-Messung freigeschaltet", ok, ok ? "Wirkt nach dem nächsten Abmelden und Anmelden." : $"net localgroup meldete Code {code}");
             }
             catch (Exception ex) { Add("FPS-Messung freigeschaltet", false, ex.Message); }
+        }
+        if (req.AdminAutostartDelete) Add("Start mit Adminrechten entfernt", Rok1n.Core.Setup.AdminAutostart.Delete());
+        if (req.AdminAutostartExe is not null && req.AdminAutostartUser is not null)
+        {
+            var (ok, err) = Rok1n.Core.Setup.AdminAutostart.Create(req.AdminAutostartExe, req.AdminAutostartUser);
+            Add("Start mit Windows mit Adminrechten (ohne Nachfrage)", ok, ok ? "Über die Windows-Aufgabenplanung – Lüftersteuerung und RGB sind damit nach jedem Start verfügbar." : err);
+        }
+        if (req.OpenRgbMsi is not null && File.Exists(req.OpenRgbMsi))
+        {
+            // Stille Standardinstallation; RØK1N startet OpenRGB später selbst mit SDK-Server nur auf 127.0.0.1
+            var code = Exec("msiexec.exe", $"/i \"{req.OpenRgbMsi}\" /qn /norestart", 300000);
+            Add($"OpenRGB {Installer.OpenRgbVersion} installiert", code is 0 or 3010,
+                code is 0 or 3010 ? "RØK1N startet OpenRGB bei Bedarf automatisch (Ambient Studio)." : code == 1618 ? "Eine andere Installation lief gerade – später erneut versuchen." : $"Windows Installer meldete Code {code}");
         }
         if (req.PawnIoSetup is not null && File.Exists(req.PawnIoSetup))
         {

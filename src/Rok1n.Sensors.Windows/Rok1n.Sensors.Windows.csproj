@@ -11,6 +11,8 @@
     <!-- MPL-2.0. Ab 0.9.5 PawnIO statt WinRing0 (kein verwundbarer Treiber im Paket). -->
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Management" Version="10.0.3" />
+    <!-- MIT. Nur für den Audio Reactor (WASAPI-Loopback); keine Aufnahme wird gespeichert. -->
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="10.0.3" />
   </ItemGroup>
 </Project>

@@ -26,8 +26,17 @@ export const api = {
     req<Series[]>('GET', `${systemId ? `/api/systems/${systemId}/proxy/` : '/api/'}history?metric=${metrics.join(',')}&from=${Math.floor(from)}&to=${Math.floor(to)}&points=${points}`),
 };
 
-export function download(url: string) {
-  const a = document.createElement('a'); a.href = url; a.rel = 'noopener'; a.click();
+/** Lädt eine Datei vom Server und speichert sie – ohne das App-Fenster wegzunavigieren. */
+export async function download(url: string) {
+  const r = await fetch(url, { credentials: 'same-origin' });
+  if (!r.ok) throw new ApiError(r.status, `${r.status}`);
+  const cd = r.headers.get('content-disposition') ?? '';
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  const ct = r.headers.get('content-type') ?? '';
+  const name = m ? decodeURIComponent(m[1]) : `ROK1N-${(url.split('?')[0].split('/').pop() || 'export')}-${new Date().toISOString().slice(0, 10)}.${ct.includes('csv') ? 'csv' : ct.includes('json') ? 'json' : 'txt'}`;
+  const blobUrl = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a'); a.href = blobUrl; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
 }
 
 export function downloadText(name: string, text: string, type = 'application/json') {

@@ -40,9 +40,13 @@ public sealed class DemoSensorSource : ISensorSource
 
     private double Noise(double amp) => (_rng.NextDouble() * 2 - 1) * amp;
 
+    /// <summary>Nur für Tests (ROK1N_DEMO_IDLE=1): Demo bleibt im Leerlauf, ohne simuliertes Spiel.</summary>
+    private static readonly bool IdleOnly = Environment.GetEnvironmentVariable("ROK1N_DEMO_IDLE") == "1";
+
     /// <summary>0 = Leerlauf, 1 = Gaming. Zyklus: 45 s Leerlauf, 150 s Spiel, kurze Übergänge.</summary>
     private double GamingIntensity(double t)
     {
+        if (IdleOnly) return 0;
         var c = (t + _phaseOffset) % 210;
         if (c < 40) return 0;
         if (c < 48) return (c - 40) / 8;

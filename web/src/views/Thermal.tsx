@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
-import { useSnapshot, store } from '../lib/store';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Hint } from '../components/Hint';
+import { useSnapshot, store, Ring } from '../lib/store';
 import { useThresholds } from '../lib/metrics';
 import { useUi } from '../lib/ui';
 import { rgba, themeById } from '../lib/themes';
@@ -7,6 +8,19 @@ import { effectsLevel, setupCanvas, useFrame } from '../lib/anim';
 import { has, num, DASH } from '../lib/format';
 import { Hud, Seg } from '../components/Hud';
 import type { Snapshot } from '../lib/types';
+import { TwinVision, partLimit, stateColor, type Scale, type TProfile, type Telemetry } from './TwinVision';
+import { diagnose, isCpuSensor, type DiagItem } from '../lib/thermalDiag';
+import { HybridHud, HybridAlerts } from './HybridHud';
+import { useTwinPkg, useVariants, hasExplode } from '../lib/twinActive';
+import { ambient, useAmbient } from '../lib/ambient';
+import { api } from '../lib/api';
+import type { SensorReading } from '../lib/types';
+import { lazy, Suspense } from 'react';
+import type { AmbientState } from '../lib/ambient';
+import type { Case3DCtl } from './ambient/Case3D';
+import { autoFanSlots, applyFanOverrides, toTwinFans, fanGroups, SLOT_NAME, FAN_SLOTS, type TwinFans } from '../lib/fanGroups';
+const Case3D = lazy(() => import('./ambient/Case3D'));
+const EMPTY_AMB = { devices: [], settings: { fanChannels: [] } } as unknown as AmbientState;
 
 // Wissenschaftliche Wärmeskala, unabhängig vom Theme: Blau → Cyan → Grün → Gelb → Orange → Rot/Magenta
 const STOPS: [number, number[]][] = [[25, [40, 70, 255]], [40, [0, 210, 255]], [55, [60, 255, 170]], [68, [255, 220, 0]], [80, [255, 120, 20]], [92, [255, 30, 70]], [105, [255, 0, 170]]];
@@ -19,6 +33,82 @@ export function thermalColor(t: number) {
   return `rgb(${STOPS[STOPS.length - 1][1].join(',')})`;
 }
 export const loadColor = (l: number) => thermalColor(25 + Math.max(0, Math.min(100, l)) * 0.8);
+
+/* ===================== Bauteile mit Zuordnung, Temperaturverlauf, Instrumente ===================== */
+// Verlauf je Bauteil (nur echte Messwerte), gilt für Thermal Vision und Ambient-Inspector gemeinsam
+const partHist = new Map<string, Ring>(); let histSeq = -1;
+export function partHistory(id: string) { return partHist.get(id); }
+/** Erkannte Bauteile inkl. zentral zugeordneter Sensoren; zeichnet den Temperaturverlauf mit. */
+export function useTwinParts(wantReadings = false) {
+  const s = useSnapshot();
+  const amb = useAmbient(); useEffect(() => { if (!ambient.state) void ambient.reload(); }, []);
+  const overrides = amb?.settings.twinSensors ?? {};
+  const [readings, setReadings] = useState<SensorReading[]>([]);
+  const need = Object.keys(overrides).length > 0 || wantReadings;
+  useEffect(() => {
+    if (!need) return; let alive = true; store.setClientState({ readings: true });
+    const load = () => api.get<SensorReading[]>('/api/sensors').then(r => { if (alive) setReadings(r); }).catch(() => { /* nächster Versuch */ });
+    load(); const t = setInterval(load, 1500);
+    return () => { alive = false; clearInterval(t); store.setClientState({ readings: false }); };
+  }, [need]);
+  const scene0 = useMemo(() => buildScene(s), [s]);
+  const scene = useMemo(() => ({ ...scene0, twinFans: withFanOverrides(scene0.twinFans, overrides, readings), parts: scene0.parts.map(p => {
+    const id = overrides[p.id]; if (!id) return p; const r = readings.find(x => x.id === id);
+    const row: [string, string] = ['Sensor (zugeordnet)', r ? `${r.hardware} · ${r.name}` : 'nicht verfügbar'];
+    // Ein CPU-Sensor ist keine Pumpen- oder Kühlmitteltemperatur: solche Zuordnungen werden nicht übernommen
+    if (r && (p.id === 'cooler' || p.id === 'radiator') && isCpuSensor(r)) { const rr: [string, string] = ['Sensor (zugeordnet)', `${r.hardware} · ${r.name} – CPU-Sensor, nicht als Kühlmittel verwendet`]; return { ...p, rows: [rr, ...p.rows] }; }
+    return r && has(r.value) ? { ...p, temp: r.value, measured: true, flag: undefined, rows: [row, ...p.rows] } : { ...p, rows: [row, ...p.rows] };
+  }) }), [scene0, readings, JSON.stringify(overrides)]);
+  const seq = s?.sequence ?? 0;
+  useEffect(() => {
+    if (seq === histSeq || !s) return; histSeq = seq; const now = Date.now();
+    for (const p of scene.parts) if (p.measured && has(p.temp)) { let r = partHist.get(p.id); if (!r) partHist.set(p.id, r = new Ring(900)); r.push(now, p.temp!); }
+  }, [seq, scene]);
+  return { s, scene, readings, overrides };
+}
+
+/** Rundinstrument: Wert relativ zur Bauteilgrenze (240°-Bogen, Farbe nach Zustand). */
+export function TempGauge({ value, limit, label, size = 96 }: { value?: number; limit?: number; label: string; size?: number }) {
+  const ok = has(value); const lim = limit ?? 100; const k = ok ? Math.max(0, Math.min(1, value! / lim)) : 0;
+  const R = size / 2 - 7, cx = size / 2, cy = size / 2 + 4, a0 = Math.PI * 5 / 6, span = Math.PI * 4 / 3;
+  const pt = (a: number) => [cx + R * Math.cos(a), cy + R * Math.sin(a)];
+  const arc = (from: number, to: number) => { const [x0, y0] = pt(from), [x1, y1] = pt(to); return `M${x0},${y0} A${R},${R} 0 ${to - from > Math.PI ? 1 : 0} 1 ${x1},${y1}`; };
+  const col = ok ? stateColor(k) : 'var(--dim)';
+  return (
+    <svg className="tv-gauge" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${label}: ${ok ? `${num(value, 1)} °C` : 'nicht gemessen'}`}>
+      <path d={arc(a0, a0 + span)} stroke="rgba(255,255,255,0.09)" strokeWidth="6" fill="none" strokeLinecap="round" />
+      {limit && <path d={arc(a0 + span * 0.8, a0 + span)} stroke="rgba(255,90,90,0.22)" strokeWidth="6" fill="none" />}
+      {ok && k > 0.005 && <path d={arc(a0, a0 + span * k)} stroke={col} strokeWidth="6" fill="none" strokeLinecap="round" style={{ filter: `drop-shadow(0 0 4px ${col})`, transition: 'd .6s ease' }} />}
+      <text x={cx} y={cy + 1} textAnchor="middle" className="tv-gv">{ok ? num(value, 0) : '–'}<tspan className="tv-gu">{ok ? '°C' : ''}</tspan></text>
+      <text x={cx} y={cy + 17} textAnchor="middle" className="tv-gl">{label}</text>
+    </svg>
+  );
+}
+
+/** Kompakter Temperaturverlauf (nur aufgezeichnete Messwerte, keine Glättung über Lücken). */
+export function TempSpark({ id, limit, height = 56 }: { id: string; limit?: number; height?: number }) {
+  const r = partHist.get(id);
+  if (!r || r.size < 2) return <div className="tv-spark empty dim small">Verlauf entsteht, sobald Messwerte eintreffen.</div>;
+  const pts: { t: number; v: number }[] = []; for (let i = 0; i < r.size; i++) pts.push(r.at(i));
+  const W = 260, H = height, t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v)); if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
+  const X = (t: number) => (t - t0) / Math.max(1, t1 - t0) * W, Y = (v: number) => H - 4 - (v - lo) / (hi - lo) * (H - 10);
+  // Lücken (> 5 s ohne Messwert) unterbrechen die Linie
+  let d = ''; pts.forEach((p, i) => { d += `${i && p.t - pts[i - 1].t < 5000 ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`; });
+  const last = pts[pts.length - 1].v; const col = thermalColor(last); const st = r.stats();
+  const since = new Date(t0).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="tv-spark">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Temperaturverlauf seit ${since}`}>
+        <defs><linearGradient id={`sg-${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={col} stopOpacity="0.28" /><stop offset="1" stopColor={col} stopOpacity="0" /></linearGradient></defs>
+        {limit && limit <= hi + 2 && <line x1="0" x2={W} y1={Y(limit)} y2={Y(limit)} stroke="rgba(255,80,80,0.5)" strokeDasharray="3 3" />}
+        <path d={`${d}L${X(t1).toFixed(1)},${H}L0,${H}Z`} fill={`url(#sg-${id})`} stroke="none" />
+        <path d={d} fill="none" stroke={col} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="tv-spark-ft dim small"><span>seit {since}</span>{st && <span className="num">min {num(st.min, 1)} · Ø {num(st.avg, 1)} · max {num(st.max, 1)} °C</span>}</div>
+    </div>
+  );
+}
 
 /* ===================== Isometrische Szene ===================== */
 type V3 = [number, number, number];
@@ -81,12 +171,13 @@ export function buildScene(s: Snapshot | undefined) {
     for (let i = 0; i < nf; i++) fans.push({ c: [BX + 6 + 70, 40 + (300 / nf) * (i + 0.5), 205], r: Math.min(52, 300 / nf / 2 - 6), axis: 'z', rpm: g.fans[i]?.rpm, label: `GPU-Lüfter ${i + 1}` });
   }
   parts.push({ id: 'psu', label: 'Netzteil', kind: 'psu', p: [30, 30, 10], s: [150, 170, 86], measured: false, explode: 0.2, rows: [['Temperatur', 'kein Sensor – nicht gemessen']] });
-  // Gehäuselüfter: zuerst vorne (Ansaugen), danach hinten (Abluft)
+  // Gehäuselüfter (AirForce GT1): zuerst zwei seitlich an der rechten Wand (Ansaugen), danach hinten (Abluft)
   caseFans.forEach((f, i) => {
-    if (i < 3) fans.push({ c: [C.W / 2, C.D - 18, 130 + i * 120], r: 56, axis: 'y', rpm: f.rpm, label: f.name });
-    else fans.push({ c: [C.W / 2, 18, 390], r: 52, axis: 'y', rpm: f.rpm, label: f.name });
+    if (i < 2) fans.push({ c: [C.W - 18, C.D - 100, 300 - i * 125], r: 56, axis: 'x', rpm: f.rpm, label: f.name });
+    else if (i === 2) fans.push({ c: [C.W / 2, 18, 390], r: 52, axis: 'y', rpm: f.rpm, label: f.name });
   });
-  return { parts, fans, hasCaseFans: caseFans.length > 0 || !!cpuFan };
+  return { parts, fans, hasCaseFans: caseFans.length > 0 || !!cpuFan,
+    twinFans: toTwinFans(autoFanSlots(caseFans, cpuFan, !!pump)) };
 }
 
 function hull(pts: [number, number][]) {
@@ -468,33 +559,196 @@ export function XrayScene({ mode, labels, airflow, explode, selected, onSelect }
     onClick={e => { if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'mouse') return; onSelect(pick(e)); }} />;
 }
 
+/** eigene Drehzahlsensoren je Lüfterplatz (fanN) ersetzen die automatische Annahme */
+function withFanOverrides(tf: TwinFans, overrides: Record<string, string>, readings: SensorReading[]): TwinFans {
+  const ov: Partial<Record<number, { rpm?: number; label: string; key: string }>> = {};
+  for (const [k, id] of Object.entries(overrides)) { const m = k.match(/^fan(\d)$/); if (!m) continue; const r = readings.find(x => x.id === id);
+    ov[+m[1]] = { rpm: r && has(r.value) ? r.value : undefined, label: r ? r.name : 'zugeordneter Sensor nicht verfügbar', key: (r?.name ?? id).toLowerCase() }; }
+  return Object.keys(ov).length ? toTwinFans(applyFanOverrides(tf.slots, ov)) : tf;
+}
+const FAN_POS = ['seitlich oben', 'seitlich unten', '', 'hinten', 'Radiator hinten', 'Radiator vorne'];
+/** Lüfter-Inspector: Lage, Drehzahl, Gruppe am gemeinsamen Sensor, eigene Sensorzuordnung je Lüfterplatz. */
+function FanDetail({ idx, fans, onClose, overrides, readings }: { idx: number; fans: TwinFans; onClose: () => void; overrides: Record<string, string>; readings: SensorReading[] }) {
+  const f = fans.slots[idx]; const assigned = overrides[`fan${idx}`];
+  const role = idx < 3 ? 'Ansaugen (Seite)' : 'Abluft';
+  const fanReadings = readings.filter(r => r.sensorType === 'Fan');
+  const groups = fanGroups(fans.slots); const unconfirmed = FAN_SLOTS.some(n => fans.slots[n]?.src === 'auto');
+  // Übernehmen: die angenommene Zuordnung wird je Platz fest gespeichert (gleicher Sensor wie angezeigt)
+  const confirm = async () => { for (const n of FAN_SLOTS) { const x = fans.slots[n]; if (!x || x.src === 'mine') continue; const r = fanReadings.find(q => q.name.toLowerCase() === x.key); if (r) await ambient.post('/api/ambient/twin', { part: `fan${n}`, sensor: r.id }); } };
+  return (
+    <div className="tv-detail">
+      <div className="row"><b>Lüfter {FAN_POS[idx] || idx + 1}</b><button className="btn sm ghost" onClick={onClose}>Übersicht</button></div>
+      <dl className="dd-kv one">
+        <div><dt>Rolle</dt><dd>{role}</dd></div>
+        <div><dt>Drehzahl</dt><dd className="num">{f && has(f.rpm) ? `${num(f.rpm)} U/min` : 'keine Drehzahl zugeordnet'}</dd></div>
+        <div><dt>Sensor</dt><dd>{f ? f.label : '—'}{f ? (f.src === 'mine' ? ' · von dir zugeordnet' : ' · angenommen') : ''}</dd></div>
+        {f && f.group > 1 && <div><dt>Gruppe</dt><dd>{f.group} Lüfter an diesem Sensor – gemeinsamer Wert, keine Einzelmessung</dd></div>}
+      </dl>
+      <div className="tv-groups" aria-label="Lüftergruppen">
+        <span className="dim small">Lüftergruppen</span>
+        {groups.map(g => <div key={g.key} className={g.src === 'auto' ? 'auto' : ''}><b>{g.label}</b><span className="num">{has(g.rpm) ? `${num(g.rpm)} U/min` : '—'}</span><small>{g.slots.map(n => SLOT_NAME[n]).join(', ')}{g.src === 'auto' ? ' · angenommen' : ''}</small></div>)}
+        {!groups.length && <small className="dim">Kein Lüftersensor mit Drehzahl erkannt.</small>}
+        {unconfirmed && fanReadings.length > 0 && <button className="btn sm" onClick={() => void confirm()}>Zuordnung übernehmen</button>}
+      </div>
+      <label className="tv-assign"><span className="dim small">Drehzahlsensor für diesen Lüfterplatz</span>
+        <select className="input" value={assigned ?? ''} aria-label="Drehzahlsensor für diesen Lüfter"
+          onChange={e => { void ambient.post('/api/ambient/twin', { part: `fan${idx}`, sensor: e.target.value || null }); }}>
+          <option value="">Automatisch (Anschlussreihenfolge)</option>
+          {fanReadings.map(r => <option key={r.id} value={r.id}>{r.hardware} · {r.name}{has(r.value) ? ` (${num(r.value)} U/min)` : ''}</option>)}
+        </select>
+      </label>
+      <Hint text="Lüfter am selben Sensor bilden eine Gruppe und drehen mit dem gemeinsamen Wert. Die Drehzahl wird nur angezeigt, nicht verändert." />
+    </div>
+  );
+}
+
+const DIAG_TXT: Record<string, string> = { ok: 'Im Rahmen', note: 'Hinweis', warn: 'Kritisch nah', none: 'Nicht bewertet' };
+function DiagPanel({ items, shown, done, onClose, counts }: { items: DiagItem[]; shown: number; done: boolean; onClose: () => void; counts: { ok: number; note: number; warn: number; none: number } }) {
+  return (
+    <div className="tv-detail tv-diag">
+      <div className="row"><b>Diagnose-Scan</b><button className="btn sm ghost" onClick={onClose}>Schließen</button></div>
+      {done && <div className="tv-diag-sum"><span className="ok">{counts.ok} im Rahmen</span><span className="note">{counts.note} Hinweise</span><span className="warn">{counts.warn} kritisch</span><span className="none">{counts.none} nicht bewertet</span></div>}
+      <ul className="tv-diag-list">
+        {items.slice(0, shown).map(i => <li key={i.id} className={i.level}><i /><div><b>{i.label}</b><span className="dim small">{DIAG_TXT[i.level]} · {i.text}</span></div></li>)}
+      </ul>
+      <Hint text="Geprüft werden nur vorhandene Messwerte: Temperatur im Verhältnis zur Bauteilgrenze, Verlauf der letzten Minute und Lüfterdrehzahl. Kein Belastungstest, keine Hardwareprüfung, nichts wird geschätzt." />
+    </div>
+  );
+}
+
+type TMain = 'hw' | 'thermal' | 'hybrid' | 'holo';
+interface ModeSet { src: 'rt' | 'twin'; look: 'std' | 'blueprint' | 'schema'; explode: boolean; deg: number; open: boolean; labels: boolean; airflow: boolean; metric: 'temp' | 'load'; scale: Scale; style: 'precision' | 'cinematic'; opac: number; tview: 'cinematic' | 'editor' }
+const MAIN_DEF: Record<TMain, { label: string; tip: string; def: Partial<ModeSet> }> = {
+  hw: { label: 'Hardware', tip: 'Bauteile ohne Einfärbung', def: { labels: true, airflow: true } },
+  thermal: { label: 'Thermal', tip: 'Temperaturen auf den Bauteilen', def: { labels: true, airflow: true } },
+  hybrid: { label: 'Hybrid', tip: 'Echte LED-Farben mit Live-Temperaturen', def: { labels: true, airflow: true } },
+  holo: { label: 'Holographic', tip: 'Konturen und Messwerte, mit Diagnose-Scan', def: { labels: true, airflow: true } },
+};
+function loadModeSet(k: TMain): ModeSet {
+  const legacyDisp = (() => { try { return localStorage.getItem('rok1n.thermal.disp'); } catch { return null; } })();
+  const base: ModeSet = { src: legacyDisp === 'rt' ? 'rt' : 'twin', look: 'std', explode: false, deg: 0.6, open: false, labels: true, airflow: true, metric: 'temp', scale: 'abs', style: 'precision', opac: 0.55, tview: 'editor', ...MAIN_DEF[k].def };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(`rok1n.thermal.m.${k}`) ?? '{}') }; } catch { return base; }
+}
+const MENU_ICON: Record<string, string> = {
+  cube: 'M12 3 4 7v10l8 4 8-4V7l-8-4Zm0 2.2 5.6 2.8L12 10.8 6.4 8 12 5.2ZM6 9.6l5 2.5v6.3l-5-2.5V9.6Zm7 8.8v-6.3l5-2.5v6.3l-5 2.5Z',
+  layers: 'm12 3 9 5-9 5-9-5 9-5Zm-7.1 9.3L12 16.2l7.1-3.9L21 13.3l-9 5-9-5 1.9-1Zm0 4L12 20.2l7.1-3.9L21 17.3l-9 5-9-5 1.9-1Z',
+  eye: 'M12 5c5 0 8.5 4.3 9.6 6.4.2.4.2.8 0 1.2C20.5 14.7 17 19 12 19S3.5 14.7 2.4 12.6a1.3 1.3 0 0 1 0-1.2C3.5 9.3 7 5 12 5Zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+};
+/** Kompaktes Menü der Bedienleiste (schließt bei Klick daneben und mit Esc) */
+function TvMenu({ label, icon, children }: { label: string; icon: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    addEventListener('pointerdown', down); addEventListener('keydown', key); return () => { removeEventListener('pointerdown', down); removeEventListener('keydown', key); };
+  }, [open]);
+  return (
+    <div className="tv-menu" ref={ref}>
+      <button className={open ? 'on' : ''} aria-expanded={open} aria-haspopup="true" title={label} onClick={() => setOpen(o => !o)}>
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d={MENU_ICON[icon]} /></svg><span>{label}</span>
+      </button>
+      {open && <div className="tv-pop" role="dialog" aria-label={label}>{children}</div>}
+    </div>
+  );
+}
+
 export function ThermalView() {
   const s = useSnapshot();
   const th = useThresholds();
-  const [mode, setMode] = useState<Mode>('temp');
-  const [labels, setLabels] = useState(true);
-  const [airflow, setAirflow] = useState(true);
-  const [explode, setExplode] = useState(false);
+  // Hauptmodus und Einstellungen je Modus (Progressive Disclosure: wenige sichtbare Schalter, Rest in kompakten Menüs, gespeichert je Modus)
+  const [main, setMainS] = useState<TMain>(() => { try { const v = localStorage.getItem('rok1n.thermal.main') as TMain; return v && v in MAIN_DEF ? v : 'thermal'; } catch { return 'thermal'; } });
+  const [msAll, setMsAll] = useState<Record<TMain, ModeSet>>(() => Object.fromEntries((Object.keys(MAIN_DEF) as TMain[]).map(k => [k, loadModeSet(k)])) as Record<TMain, ModeSet>);
+  const ms = msAll[main];
+  const setMs = (p: Partial<ModeSet>) => setMsAll(o => { const n = { ...o[main], ...p }; try { localStorage.setItem(`rok1n.thermal.m.${main}`, JSON.stringify(n)); } catch { /* egal */ } return { ...o, [main]: n }; });
+  const setMain = (m: TMain) => { setMainS(m); try { localStorage.setItem('rok1n.thermal.main', m); } catch { /* egal */ } };
+  const [scanN, setScanN] = useState(0);
+  const blueprint = ms.look === 'blueprint';
+  const tmode: Mode | 'hybrid' = main === 'hw' ? 'hw' : main === 'hybrid' ? 'hybrid' : ms.metric === 'load' ? 'load' : 'temp';
+  const mode: Mode = tmode === 'hybrid' ? 'hw' : tmode;
+  const tprof: TProfile = blueprint ? 'blueprint' : main === 'holo' ? 'holo' : ms.style;
+  const [fanSel, setFanSel] = useState<number | null>(null);
+  const glassOpen = ms.open; const setGlassOpen = (v: boolean) => setMs({ open: v });
+  const labels = ms.labels; const airflow = ms.airflow; const explode = ms.explode;
   const [sel, setSel] = useState<string | null>(null);
-  const scene = useMemo(() => buildScene(s), [s]);
+  const disp: 'twin' | 'schema' | 'rt' = ms.look === 'schema' ? 'schema' : ms.src;
+  const tview = ms.tview; const tscale: Scale = ms.scale; const opac = ms.opac;
+  const setDispP = (d: 'twin' | 'schema' | 'rt') => setMs(d === 'schema' ? { look: 'schema' } : { src: d, look: ms.look === 'schema' ? 'std' : ms.look });
+  const variants = useVariants(); const { active: twinActive } = useTwinPkg('cinematic');
+  const twinExplode = explode && hasExplode(twinActive, variants);       // Explosion aus demselben gerenderten Modell, sonst 3D-Schema
+  const ambS = useAmbient(); const rt = disp === 'rt'; const schema = !rt && (disp === 'schema' || (explode && !twinExplode));
+  const rtCtl: Case3DCtl = { mode: blueprint ? 'blueprint' : main === 'holo' ? 'holo' : main === 'thermal' ? 'thermal' : 'real', glass: glassOpen, air: airflow, vals: labels, deg: explode ? ms.deg : 0, scan: scanN };
+  const [scanT, setScanT] = useState<number | null>(null);      // Fortschritt 0…1, null = kein Scan
+  const [diagRes, setDiagRes] = useState<ReturnType<typeof diagnose> | null>(null);
+  // Digitaler Zwilling: vom Benutzer zugeordnete Sensoren (zentral gespeichert) ersetzen die automatische Erkennung
+  const { scene, readings, overrides } = useTwinParts(sel != null || fanSel != null);
+  const startScan = () => {
+    const now = Date.now();
+    const dp = scene.parts.map(p => { const r = partHistory(p.id); const hist: { t: number; v: number }[] = []; if (r) for (let i = 0; i < r.size; i++) hist.push(r.at(i));
+      return { id: p.id, label: p.label, temp: p.temp, measured: p.measured, flag: p.flag, limit: partLimit(p)?.limit, hist }; });
+    // je Sensor nur ein Eintrag: Lüfter einer Gruppe teilen einen Messwert
+    const df = fanGroups(scene.twinFans.slots).map(g => ({ id: `fan${g.slots[0]}`, label: g.slots.length > 1 ? `${g.slots.length} Lüfter (${g.slots.map(n => SLOT_NAME[n]).join(', ')})` : `Lüfter ${SLOT_NAME[g.slots[0]]}`, rpm: g.rpm, sensor: overrides[`fan${g.slots[0]}`] }));
+    setDiagRes(diagnose(dp, df, now)); setSel(null); setFanSel(null);
+    const t0 = performance.now(); const D = matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3600;
+    const step = () => { const k = Math.min(1, (performance.now() - t0) / D); setScanT(k); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  };
+  const g0 = s?.gpus?.[0]; const pumpF = s?.board?.fans.find(f => f.kind === 'pump'); const cpuF = s?.board?.fans.find(f => /cpu/i.test(f.name) && f.kind !== 'pump');
+  const gpuFan = g0?.fans?.filter(f => has(f.rpm)) ?? [];
+  const telemetry: Record<string, Telemetry> = {
+    cpu: { load: s?.cpu?.load, power: s?.cpu?.power },
+    gpu: { load: g0?.load, power: g0?.power, rpm: gpuFan.length ? gpuFan.reduce((a, f) => a + f.rpm!, 0) / gpuFan.length : undefined, rpmLabel: 'GPU-Lüfter Ø' },
+    cooler: { rpm: pumpF?.rpm, rpmLabel: 'Pumpe' }, radiator: { rpm: cpuF?.rpm, rpmLabel: 'Radiatorlüfter' },
+    ram0: { load: s?.memory?.load }, ram1: { load: s?.memory?.load },
+  };
+  scene.parts.filter(p => p.id.startsWith('nvme')).forEach(p => { telemetry[p.id] = { load: p.load }; });
+  const histOf = (id: string) => { const r = partHistory(id); if (!r) return undefined; const o: { t: number; v: number }[] = []; for (let k = 0; k < r.size; k++) o.push(r.at(k)); return o; };
+  const diagMap = diagRes ? Object.fromEntries(diagRes.items.map(i => [i.id, i.level])) : undefined;
   const part = scene.parts.find(p => p.id === sel);
   // Min/Max seit Öffnen der Ansicht je Bauteil (nur echte Messwerte)
-  const mm = useRef(new Map<string, [number, number]>());
-  for (const p of scene.parts) if (p.measured && has(p.temp)) { const o = mm.current.get(p.id); mm.current.set(p.id, o ? [Math.min(o[0], p.temp), Math.max(o[1], p.temp)] : [p.temp, p.temp]); }
+  const mm = useRef(new Map<string, [number, number, number, number, number]>());   // min, max, Summe, Anzahl, letzte Sequenz
+  for (const p of scene.parts) if (p.measured && has(p.temp)) { const o = mm.current.get(p.id); const sq = s?.sequence ?? 0; if (o && o[4] === sq) continue; mm.current.set(p.id, o ? [Math.min(o[0], p.temp), Math.max(o[1], p.temp), o[2] + p.temp, o[3] + 1, sq] : [p.temp, p.temp, p.temp, 1, sq]); }
   const measured = scene.parts.filter(p => p.measured).length;
   const flags = s?.sensorFlags ?? [];
 
   return (
     <div className="thermal">
       <div className="tv-stage">
-        <div className="tv-tools">
-          <Seg value={mode} onChange={setMode} options={[['hw', 'Hardware'], ['temp', 'Thermisch'], ['load', 'Last']]} />
-          <label className="chk"><input type="checkbox" checked={labels} onChange={e => setLabels(e.target.checked)} /> Beschriftung</label>
-          <label className="chk"><input type="checkbox" checked={airflow} onChange={e => setAirflow(e.target.checked)} disabled={!scene.hasCaseFans} /> Luftstrom</label>
-          <label className="chk"><input type="checkbox" checked={explode} onChange={e => setExplode(e.target.checked)} /> Explosionsansicht</label>
-          <span className="dim small tv-note">Schematisch aus der erkannten Hardware – Lage und Größe angenähert. Ziehen zum Drehen, Doppelklick setzt zurück.</span>
+        <div className="tv-bar">
+          <div className="tv-main" role="radiogroup" aria-label="Ansichtsmodus">
+            {(Object.keys(MAIN_DEF) as TMain[]).map(k => <button key={k} role="radio" aria-checked={main === k} className={main === k ? 'on' : ''} title={MAIN_DEF[k].tip} onClick={() => setMain(k)}>{MAIN_DEF[k].label}</button>)}
+          </div>
+          <span className="tv-spacer" />
+          {main === 'holo' && !schema && <button className="tv-act" onClick={() => { if (rt) setScanN(n => n + 1); startScan(); }} disabled={scanT != null && scanT < 1} title="Wertet einmal alle vorhandenen Messwerte aus – keine Belastung, keine Hardwareprüfung">Diagnose-Scan</button>}
+          <div className="tv-src" role="radiogroup" aria-label="Darstellung">
+            <button role="radio" aria-checked={ms.src === 'rt' && !schema} className={ms.src === 'rt' && ms.look !== 'schema' ? 'on' : ''} title="Frei drehbares Echtzeit-3D-Modell" onClick={() => setDispP('rt')}>3D</button>
+            <button role="radio" aria-checked={ms.src === 'twin' && ms.look !== 'schema'} className={ms.src === 'twin' && ms.look !== 'schema' ? 'on' : ''} title="Gerenderte Fotoansicht (ressourcenschonend)" onClick={() => setDispP('twin')}>Foto</button>
+          </div>
+          <TvMenu label="Modell" icon="cube">
+            <label className="chk"><input type="checkbox" checked={explode} onChange={e => setMs({ explode: e.target.checked })} /> Explosionsansicht</label>
+            {explode && rt && <label className="tv-range">Abstand<input type="range" min={10} max={100} value={Math.round(ms.deg * 100)} onChange={e => setMs({ deg: +e.target.value / 100 })} aria-label="Explosionsgrad in Prozent" /></label>}
+            {!schema && <label className="chk"><input type="checkbox" checked={glassOpen} onChange={e => setGlassOpen(e.target.checked)} /> Glasscheiben öffnen</label>}
+          </TvMenu>
+          <TvMenu label="Ebenen" icon="layers">
+            <label className="chk"><input type="checkbox" checked={labels} onChange={e => setMs({ labels: e.target.checked })} /> Beschriftung</label>
+            <label className="chk"><input type="checkbox" checked={airflow} onChange={e => setMs({ airflow: e.target.checked })} disabled={!scene.hasCaseFans} /> Luftstrom</label>
+            {(main === 'thermal' || main === 'holo') && <div className="tv-mrow"><span>Werte</span><Seg value={ms.metric} onChange={v => setMs({ metric: v })} options={[['temp', 'Temperatur'], ['load', 'Last']]} /></div>}
+            {main === 'thermal' && ms.metric === 'temp' && !schema && !rt && <div className="tv-mrow"><span>Skala</span><Seg value={ms.scale} onChange={v => setMs({ scale: v })} options={[['abs', 'Absolut °C'], ['state', 'Zustand']]} /></div>}
+            {main !== 'hw' && !schema && !rt && <label className="tv-range" title="Deckkraft der Einfärbung – das Material bleibt immer sichtbar">Deckkraft<input type="range" min={0.15} max={1} step={0.05} value={opac} onChange={e => setMs({ opac: +e.target.value })} aria-label="Deckkraft der Einfärbung" /></label>}
+          </TvMenu>
+          <TvMenu label="Ansicht" icon="eye">
+            <div className="tv-mrow"><span>Stil</span><Seg value={ms.look} onChange={v => setMs({ look: v })} options={[['std', 'Standard'], ['blueprint', 'Blueprint'], ['schema', '3D-Schema']]} /></div>
+            {main === 'thermal' && !blueprint && !schema && <div className="tv-mrow"><span>Bild</span><Seg value={ms.style} onChange={v => setMs({ style: v })} options={[['precision', 'Präzise'], ['cinematic', 'Cinematic']]} /></div>}
+            {disp === 'twin' && !twinExplode && <div className="tv-mrow"><span>Kamera</span><Seg value={tview} onChange={v => setMs({ tview: v })} options={[['editor', 'Innen'], ['cinematic', 'Außen']]} /></div>}
+            <p className="dim small tv-note">{schema ? 'Schematisch aus der erkannten Hardware – Lage und Größe angenähert.' : tmode === 'hybrid' ? 'Echte LED-Farben der aktuellen Szene mit Live-Temperaturen.' : 'Gefärbt nur mit echtem Messwert, schraffiert = kein Sensor. Luftstrom schematisch (Blau Ansaugen, Orange Abluft), keine Strömungssimulation. Weitere Werte bei Hover oder Auswahl.'}</p>
+          </TvMenu>
         </div>
-        <XrayScene mode={mode} labels={labels} airflow={airflow && scene.hasCaseFans} explode={explode} selected={sel} onSelect={setSel} />
+        {!schema && !rt && tmode === 'hybrid' && <HybridHud s={s} scene={scene} />}
+        {rt ? <div className="tv-twin"><Suspense fallback={null}><Case3D st={ambS ?? EMPTY_AMB} label="Thermal Vision in Echtzeit-3D" ctl={rtCtl} onFallback={() => setDispP('twin')} /></Suspense></div>
+          : schema ? <XrayScene mode={mode} labels={labels} airflow={airflow && scene.hasCaseFans} explode={explode} selected={sel} onSelect={setSel} />
+          : <TwinVision parts={scene.parts} fans={scene.twinFans} mode={tmode} labels={labels} airflow={airflow && scene.hasCaseFans} selected={sel} onSelect={id => { setSel(id); if (id) setFanSel(null); }} view={twinExplode ? 'explode' : tview} scale={tscale} opacity={opac}
+              open={glassOpen} fan={fanSel} onFan={f => { setFanSel(f); if (f != null) setSel(null); }} profile={tprof} scan={diagRes && scanT != null && scanT < 1 ? scanT : null} diag={diagMap} telemetry={telemetry} hist={histOf} />}
+        {!schema && !rt && tmode === 'hybrid' && <HybridAlerts s={s} />}
       </div>
       <aside className="tv-side">
         <Hud title="Thermal Vision" code={`${measured} GEMESSEN`}>
@@ -504,17 +758,34 @@ export function ThermalView() {
             </> : <div className="tv-scale"><i style={{ background: `linear-gradient(90deg, ${[25, 40, 55, 68, 80, 92, 105].map(thermalColor).join(',')})` }} /><span>25 °C</span><span>65</span><span>105 °C</span></div>}
             <div className="tv-keys"><span><i className="hatch" />nicht gemessen</span><span><i className="flagk" />unbestätigt (nicht eingefärbt)</span></div>
           </div>
-          {part ? (
+          {diagRes && !part && fanSel == null ? <DiagPanel items={diagRes.items} counts={diagRes} done={(scanT ?? 1) >= 1} shown={Math.ceil(diagRes.items.length * Math.min(1, (scanT ?? 1) * 1.1))} onClose={() => { setDiagRes(null); setScanT(null); }} />
+          : fanSel != null && !part ? <FanDetail idx={fanSel} fans={scene.twinFans} onClose={() => setFanSel(null)} overrides={overrides} readings={readings} /> : part ? (
             <div className="tv-detail">
               <div className="row"><b>{part.label}</b><button className="btn sm ghost" onClick={() => setSel(null)}>Übersicht</button></div>
+              <div className="tv-inst">
+                <TempGauge value={part.measured ? part.temp : undefined} limit={partLimit(part)?.limit} label={partLimit(part) ? `Grenze ${partLimit(part)!.limit} °C` : 'Temperatur'} size={108} />
+                {part.measured ? <TempSpark id={part.id} limit={partLimit(part)?.limit} /> : <div className="tv-spark empty dim small">Kein Messwert – kein Verlauf.</div>}
+              </div>
               <dl className="dd-kv one">{part.rows.map(([k2, v2]) => <div key={k2}><dt>{k2}</dt><dd className="num">{v2}</dd></div>)}
-                {mm.current.get(part.id) && <div><dt>Min / Max seit Öffnen</dt><dd className="num">{num(mm.current.get(part.id)![0], 1)} / {num(mm.current.get(part.id)![1], 1)} °C</dd></div>}
+                {partLimit(part) && <div><dt>Grenze</dt><dd className="num">{partLimit(part)!.src}{part.measured && has(part.temp) ? ` · jetzt ${Math.round(part.temp! / partLimit(part)!.limit * 100)} %` : ''}</dd></div>}
+                {mm.current.get(part.id) && <div><dt>Min / Ø / Max seit Öffnen</dt><dd className="num">{num(mm.current.get(part.id)![0], 1)} / {num(mm.current.get(part.id)![2] / mm.current.get(part.id)![3], 1)} / {num(mm.current.get(part.id)![1], 1)} °C</dd></div>}
               </dl>
               {!part.measured && <p className="dim small">Für dieses Bauteil gibt es keinen Temperatursensor. Es wird keine Temperatur geschätzt.</p>}
+              <label className="tv-assign"><span className="dim small">Sensor zuordnen (gilt in allen Ansichten)</span>
+                <select className="input" value={overrides[part.id] ?? ''} aria-label={`Sensor für ${part.label}`}
+                  onChange={e => { void ambient.post('/api/ambient/twin', { part: part.id, sensor: e.target.value || null }); }}>
+                  <option value="">Automatisch (erkannte Zuordnung)</option>
+                  {readings.filter(r => r.sensorType === 'Temperature' && !/limit/i.test(r.name)).map(r => <option key={r.id} value={r.id}>{r.hardware} · {r.name}{has(r.value) ? ` (${num(r.value, 1)} °C)` : ''}</option>)}
+                </select>
+              </label>
             </div>
           ) : (
             <>
-              <p className="dim small">Bauteil anklicken für Details. Gefärbt werden nur Bauteile mit echtem Messwert.</p>
+              <div className="tv-gauges">
+                {scene.parts.filter(p => p.id === 'cpu' || p.id === 'gpu').map(p => <button key={p.id} className="tv-gbtn" onClick={() => setSel(p.id)} title={`${p.label} – Details`}>
+                  <TempGauge value={p.measured ? p.temp : undefined} limit={partLimit(p)?.limit} label={p.id === 'cpu' ? 'CPU' : 'GPU'} size={92} /></button>)}
+              </div>
+              <p className="dim small">Bauteil oder Lüfter anklicken für Details. Gefärbt werden nur Bauteile mit echtem Messwert.</p>
               <ul className="tv-list">
                 {scene.parts.filter(p => p.kind !== 'psu').map(p => (
                   <li key={p.id} className={p.measured ? '' : 'dim'} onClick={() => setSel(p.id)}>

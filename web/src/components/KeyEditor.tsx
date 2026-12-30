@@ -22,14 +22,26 @@ export function KeyEditor({ device, paint, onChange, onClose }: { device: Device
   const [rect, setRect] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null);
   const [swatches, setSwatches] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('rok1n.swatches') ?? '[]'); } catch { return []; } });
   const box = useRef<HTMLDivElement>(null);
+  const isKb = device.type === 'Keyboard' || device.type === 'Keypad';
   const mz = device.zones.find(z => z.kind === 'matrix');
-  const kw = mz ? 100 / mz.matrixWidth * 0.9 : 4, kh = mz ? 100 / mz.matrixHeight * 0.82 : 12;
+  // Nicht-Tastaturen: LEDs je Zone nummeriert statt langer Namen
+  const zoneOf = (i: number) => device.zones.find(z => i >= z.start && i < z.start + z.count);
+  // Im LED Studio: jede Zone eine Zeile, LEDs in Kabelreihenfolge (statt Ring/Rand wie in der Vorschau)
+  const zoneIdx = (i: number) => device.zones.findIndex(z => i >= z.start && i < z.start + z.count);
+  const at = (l: (typeof device.leds)[number]): [number, number] => {
+    if (isKb) return [l[3], l[4]];
+    const zi = zoneIdx(l[0]); const z = device.zones[zi];
+    return [((l[0] - (z?.start ?? 0)) + 0.5) / Math.max(1, ...device.zones.map(q => q.count)), (Math.max(0, zi) + 0.5) / Math.max(1, device.zones.length)];
+  };
+  const label = (i: number, name: string) => isKb ? name.replace(/^Key: /, '').replace(/^Number Pad /, 'Num ').slice(0, 9) : String(i - (zoneOf(i)?.start ?? 0) + 1);
+  const maxZone = Math.max(1, ...device.zones.map(z => z.count));
+  const kw = mz ? 100 / mz.matrixWidth * 0.9 : Math.min(4, 100 / maxZone * 0.85), kh = mz ? 100 / mz.matrixHeight * 0.82 : 12;
   const [r, g, b] = hex2rgb(color); const [hh, ss, vv] = rgb2hsv(r, g, b);
 
   const apply = (fn: (i: number, u: number) => string | null) => {
     const next = { ...paint };
-    const us = device.leds.filter(l => sel.has(l[0])).map(l => l[3]); const u0 = Math.min(...us), u1 = Math.max(...us);
-    for (const l of device.leds) if (sel.has(l[0])) { const c = fn(l[0], us.length > 1 ? (l[3] - u0) / Math.max(1e-6, u1 - u0) : 0); if (c) next[l[0]] = c; else delete next[l[0]]; }
+    const us = device.leds.filter(l => sel.has(l[0])).map(l => at(l)[0]); const u0 = Math.min(...us), u1 = Math.max(...us);
+    for (const l of device.leds) if (sel.has(l[0])) { const c = fn(l[0], us.length > 1 ? (at(l)[0] - u0) / Math.max(1e-6, u1 - u0) : 0); if (c) next[l[0]] = c; else delete next[l[0]]; }
     onChange(next);
   };
   const saveSwatch = () => { const s = [color, ...swatches.filter(x => x !== color)].slice(0, 16); setSwatches(s); try { localStorage.setItem('rok1n.swatches', JSON.stringify(s)); } catch { /* egal */ } };
@@ -37,38 +49,40 @@ export function KeyEditor({ device, paint, onChange, onClose }: { device: Device
   const inRect = useMemo(() => {
     if (!rect) return new Set<number>();
     const [x0, x1] = [Math.min(rect.x0, rect.x1), Math.max(rect.x0, rect.x1)], [y0, y1] = [Math.min(rect.y0, rect.y1), Math.max(rect.y0, rect.y1)];
-    return new Set(device.leds.filter(l => l[3] >= x0 && l[3] <= x1 && l[4] >= y0 && l[4] <= y1).map(l => l[0]));
+    return new Set(device.leds.filter(l => { const [u, v] = at(l); return u >= x0 && u <= x1 && v >= y0 && v <= y1; }).map(l => l[0]));
   }, [rect, device]);
 
   return (
     <div className="key-editor" role="dialog" aria-label={`Tasten einfärben – ${device.name}`}>
       <div className="ke-head">
-        <div><b>Keyboard Studio</b><span className="dim small"> · {device.name} · {device.leds.length} LEDs · {sel.size} ausgewählt</span></div>
+        <div><b>{isKb ? 'Keyboard Studio' : 'LED Studio'}</b><span className="dim small"> · {device.name} · {device.leds.length} LEDs · {sel.size} ausgewählt</span></div>
         <button className="btn sm" onClick={onClose}>Fertig</button>
       </div>
       <div className="ke-body">
         <div className="ke-board-wrap">
-          <div ref={box} className={`ke-board${pipette ? ' pipette' : ''}`}
+          {!isKb && <p className="dim small">Jede Zeile ist ein Anschluss bzw. eine Zone des Geräts, die Kästchen sind die LEDs in Reihenfolge (1 = erste LED am Kabel). Zone oben anklicken, Farbe wählen, „Farbe setzen“.</p>}
+          <div ref={box} className={`ke-board${pipette ? ' pipette' : ''}${isKb ? '' : ' strip'}`} style={isKb ? undefined : { ['--zones' as string]: device.zones.length }}
             onPointerDown={e => { if ((e.target as HTMLElement).dataset.led) return; const p = pos(e); setRect({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
             onPointerMove={e => { if (rect) { const p = pos(e); setRect({ ...rect, x1: p.x, y1: p.y }); } }}
             onPointerUp={e => { if (rect) { setSel(e.shiftKey ? new Set([...sel, ...inRect]) : inRect); setRect(null); } }}>
-            {device.leds.map(([i, name, , u, v]) => {
+            {device.leds.map(led => { const [i, name] = led; const [u, v] = at(led);
               const wide = /Leertaste|Space/i.test(name) ? 5 : /Enter|Umschalt|Shift|Rück|Backspace|Feststell|Caps|Tab/i.test(name) ? 1.6 : 1;
               const c = paint[i]; const on = sel.has(i) || inRect.has(i);
               return <button key={i} data-led={i} className={`ke-key${on ? ' sel' : ''}`} title={name.replace(/^Key: /, '')}
-                style={{ left: `${u * 100}%`, top: `${v * 100}%`, width: `${kw * wide}%`, height: `${kh}%`, ['--kc' as string]: c ?? 'transparent' }}
+                style={{ left: `${u * 100}%`, top: `${v * 100}%`, width: `${kw * (isKb ? wide : 1)}%`, ...(isKb ? { height: `${kh}%` } : { aspectRatio: '1' }), ['--kc' as string]: c ?? 'transparent' }}
                 onClick={e => {
                   if (pipette) { if (c) setColor(c); setPipette(false); return; }
                   const n = new Set(e.shiftKey || e.ctrlKey ? sel : []); if (sel.has(i) && (e.shiftKey || e.ctrlKey)) n.delete(i); else n.add(i); setSel(n);
                 }}>
-                <span>{name.replace(/^Key: /, '').replace(/^Number Pad /, 'Num ').slice(0, 9)}</span>
+                <span>{label(i, name)}</span>
               </button>;
             })}
             {rect && <i className="ke-rect" style={{ left: `${Math.min(rect.x0, rect.x1) * 100}%`, top: `${Math.min(rect.y0, rect.y1) * 100}%`, width: `${Math.abs(rect.x1 - rect.x0) * 100}%`, height: `${Math.abs(rect.y1 - rect.y0) * 100}%` }} />}
           </div>
           <div className="ke-groups">
             <span className="dim small">Auswahl:</span>
-            {GROUPS.map(([n, re]) => <button key={n} className="btn sm" onClick={() => setSel(new Set(device.leds.filter(l => re.test(l[1])).map(l => l[0])))}>{n}</button>)}
+            {isKb ? GROUPS.map(([n, re]) => <button key={n} className="btn sm" onClick={() => setSel(new Set(device.leds.filter(l => re.test(l[1])).map(l => l[0])))}>{n}</button>)
+              : device.zones.filter(z => z.count > 0).map(z => <button key={z.name} className="btn sm" onClick={() => setSel(new Set(Array.from({ length: z.count }, (_, k) => z.start + k)))}>{z.name} ({z.count})</button>)}
             <button className="btn sm" onClick={() => setSel(new Set(device.leds.map(l => l[0])))}>Alle</button>
             <button className="btn sm" onClick={() => setSel(new Set(device.leds.filter(l => paint[l[0]]).map(l => l[0])))}>Eingefärbte</button>
             <button className="btn sm ghost" onClick={() => setSel(new Set())}>Keine</button>

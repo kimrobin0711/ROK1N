@@ -33,7 +33,9 @@ public static partial class SensorMapping
     {
         foreach (var n in names)
             foreach (var x in s)
-                if (x.Type.Equals(type, StringComparison.OrdinalIgnoreCase) && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase) && x.Value is { } v && !double.IsNaN(v))
+                if (x.Type.Equals(type, StringComparison.OrdinalIgnoreCase) && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase) && x.Value is { } v && !double.IsNaN(v)
+                    // 0 °C heißt bei LibreHardwareMonitor „kein Zugriff“ (z. B. ohne Adminrechte/PawnIO) – nicht als Messwert anzeigen
+                    && !(type.Equals("Temperature", StringComparison.OrdinalIgnoreCase) && v <= 0))
                     return v;
         return null;
     }

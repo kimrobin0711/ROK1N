@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "note": "Zentrale Hardware-Definitionen des digitalen Zwillings. Jede Ansicht (Ambient Studio, später Thermal/Load/Airflow Vision) liest dieselben Einträge. Assets sind selbst gerendert (Blender/Cycles, tools/photo-render).",
+  "components": [
+    {
+      "id": "kb.hyperx-alloy-origins-de",
+      "kind": "Keyboard",
+      "vendor": "HyperX",
+      "model": "Alloy Origins (ISO-DE)",
+      "match": [
+        "alloy\\s*origins"
+      ],
+      "sizeMm": [
+        442.5,
+        132.5,
+        36
+      ],
+      "views": {
+        "cinematic": "photo/keyboard-v2/cinematic/",
+        "editor": "photo/keyboard-v2/editor/"
+      },
+      "layers": {
+        "static": "base.webp",
+        "ledLight": "key.webp",
+        "legendMask": "legend.webp",
+        "interaction": "kid.png",
+        "mapping": "manifest.json"
+      },
+      "lighting": {
+        "type": "per-key",
+        "leds": 107,
+        "mapping": "Tastenlage u/v aus dem OpenRGB-Layout"
+      },
+      "sensors": [],
+      "status": "ready"
+    },
+    {
+      "id": "mat.corsair-mm700",
+      "kind": "Mousemat",
+      "vendor": "Corsair",
+      "model": "MM700 RGB Extended",
+      "match": [
+        "mm700"
+      ],
+      "sizeMm": [
+        930,
+        400,
+        4
+      ],
+      "lighting": {
+        "type": "zones",
+        "zones": [
+          "Left",
+          "Right",
+          "Logo"
+        ],
+        "note": "Lichtverteilung am Rand simuliert, keine zusätzlichen LEDs; Logo-Zone als abstraktes Emblem"
+      },
+      "sensors": [],
+      "status": "ready",
+      "views": {
+        "cinematic": "photo/mm700-v1/cinematic/",
+        "editor": "photo/mm700-v1/editor/"
+      },
+      "layers": {
+        "static": "base.webp",
+        "zoneLight": "z0.webp",
+        "interaction": "zid.png",
+        "mapping": "manifest.json"
+      }
+    },
+    {
+      "id": "monitor.samsung-odyssey-oled-g9-g93sd",
+      "kind": "Monitor",
+      "vendor": "Samsung",
+      "model": "Odyssey OLED G9 (G93SD)",
+      "match": [
+        "odyssey",
+        "g9"
+      ],
+      "lighting": {
+        "type": "none",
+        "note": "Core Lighting ist von außen nicht steuerbar"
+      },
+      "sensors": [],
+      "status": "ready",
+      "views": {
+        "cinematic": "photo/g9-v1/cinematic/",
+        "back": "photo/g9-v1/back/"
+      },
+      "layers": {
+        "static": "base.webp",
+        "rearLight": "z0.webp",
+        "screenUV": "uv.png",
+        "interaction": "zid.png",
+        "mapping": "manifest.json"
+      },
+      "sizeMm": [
+        1196,
+        337,
+        0
+      ],
+      "curvatureMm": 1800
+    },
+    {
+      "id": "case.user",
+      "kind": "Case",
+      "vendor": "",
+      "model": "Panorama-Gehäuse mit Glas (Darstellung, Gehäusemodell nicht automatisch erkennbar)",
+      "match": [],
+      "contains": [
+        "mb.msi-b650-gaming-plus-wifi",
+        "gpu.rtx-4070-super",
+        "cpu.ryzen-7-7800x3d"
+      ],
+      "lighting": {
+        "type": "fans",
+        "fans": 6,
+        "segmentsPerRing": 24,
+        "source": "Lüfter-Einrichtung (vorne 3, hinten 1, oben 2)",
+        "note": "Grafikkarten-Leiste und Pumpendisplay nicht als RGB-Gerät erkannt – dunkel"
+      },
+      "sensors": [
+        "cpu.temp",
+        "gpu.temp",
+        "board.temp"
+      ],
+      "status": "ready",
+      "views": {
+        "cinematic": "photo/case-v1/cinematic/",
+        "editor": "photo/case-v1/editor/"
+      },
+      "layers": {
+        "static": "base.webp",
+        "fanLight": "L0.webp",
+        "interaction": "lid.png",
+        "mapping": "manifest.json"
+      }
+    },
+    {
+      "id": "scene.desk",
+      "kind": "Scene",
+      "vendor": "",
+      "model": "Cinematic Desk 2.0 (Gesamtansicht)",
+      "match": [],
+      "views": {
+        "cinematic": "photo/desk-v2/cinematic/"
+      },
+      "layers": {
+        "static": "base.webp",
+        "light": "L0.webp",
+        "interaction": "lid.png",
+        "screenUV": "uv.png",
+        "mapping": "manifest.json"
+      },
+      "contains": [
+        "kb.hyperx-alloy-origins-de",
+        "mat.corsair-mm700",
+        "monitor.samsung-odyssey-oled-g9-g93sd",
+        "case.user"
+      ],
+      "status": "ready"
+    }
+  ]
+}

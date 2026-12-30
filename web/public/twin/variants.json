@@ -1,0 +1,16 @@
+{
+  "variants": [
+    { "id": "default", "title": "Dein PC: AirForce GT1", "note": "Panoramaglas, 2 Lüfter seitlich, 240er-AIO, RTX 4070 SUPER horizontal, Infinity-Lüfter",
+      "config": { "case": { "style": "panorama", "color": "#121317", "glass": 0.15 }, "gpu": { "mount": "horizontal" }, "cooling": { "type": "aio", "radiator": 240, "radPos": "top" }, "fanType": "infinity",
+        "fans": [{ "pos": "side", "size": 120, "dir": "in" }, { "pos": "side", "size": 120, "dir": "in" }, { "pos": "rear", "size": 120, "dir": "out" }, { "pos": "top", "size": 120, "dir": "out" }, { "pos": "top", "size": 120, "dir": "out" }], "ram": { "count": 2 }, "ledbars": true },
+      "pkg": { "cinematic": "./photo/case-v1/cinematic/", "editor": "./photo/case-v1/editor/", "explode": "./photo/case-v1/explode/" } },
+    { "id": "tower-white", "title": "Klassischer Tower, weiß", "note": "Mesh-Front mit 3 Lüftern, 360er-AIO, GPU vertikal, Classic-ARGB-Lüfter, 4 RAM-Module",
+      "config": { "case": { "style": "tower", "color": "#e9ebee", "glass": 0.05 }, "gpu": { "mount": "vertical" }, "cooling": { "type": "aio", "radiator": 360, "radPos": "top" }, "fanType": "classic",
+        "fans": [{ "pos": "front", "size": 120, "dir": "in" }, { "pos": "front", "size": 120, "dir": "in" }, { "pos": "front", "size": 120, "dir": "in" }, { "pos": "rear", "size": 120, "dir": "out" }, { "pos": "top", "size": 120, "dir": "out" }, { "pos": "top", "size": 120, "dir": "out" }, { "pos": "top", "size": 120, "dir": "out" }], "ram": { "count": 4 }, "ledbars": true },
+      "pkg": { "cinematic": "./photo/var-tower/cinematic/", "editor": "./photo/var-tower/editor/" } },
+    { "id": "compact-air", "title": "Kompakt mit Luftkühler", "note": "Micro-ATX, getöntes Glas, Tower-Luftkühler, Dual-Ring-Lüfter",
+      "config": { "case": { "style": "compact", "color": "#121317", "glass": 0.4 }, "gpu": { "mount": "horizontal" }, "cooling": { "type": "air", "radiator": 240, "radPos": "top" }, "fanType": "dual",
+        "fans": [{ "pos": "front", "size": 120, "dir": "in" }, { "pos": "front", "size": 120, "dir": "in" }, { "pos": "rear", "size": 120, "dir": "out", "type": "minimal" }], "ram": { "count": 2 }, "ledbars": true },
+      "pkg": { "cinematic": "./photo/var-compact/cinematic/", "editor": "./photo/var-compact/editor/" } }
+  ]
+}

@@ -14,6 +14,7 @@ import { METRICS, useThresholds } from '../lib/metrics';
 import { bytesRate, diskRate, duration, gb, has, mhz, num, DASH } from '../lib/format';
 import { themeById } from '../lib/themes';
 import { useUi } from '../lib/ui';
+import { TwinWidget } from './TwinWidget';
 
 export interface WidgetProps { s?: Snapshot; config: Record<string, unknown>; color?: string; w: number; h: number }
 export interface WidgetDef { type: string; name: string; description: string; minW: number; minH: number; defW: number; defH: number; render: (p: WidgetProps) => ReactNode; configurable?: 'metric' | 'metrics' }
@@ -442,6 +443,7 @@ export const WIDGETS: WidgetDef[] = [
   { type: 'alerts', name: 'Warnungen', description: 'Aktive Warnungen und Hinweise', minW: 5, minH: 3, defW: 9, defH: 6, render: p => <AlertsWidget {...p} /> },
   { type: 'health', name: 'Health-Details', description: 'Aufschlüsselung des Health-Scores', minW: 5, minH: 5, defW: 9, defH: 9, render: p => <HealthWidget {...p} /> },
   { type: 'system', name: 'System', description: 'Windows, Laufzeit, Monitore, Sensorstatus', minW: 5, minH: 4, defW: 9, defH: 6, render: p => <SystemWidget {...p} /> },
+  { type: 'twin', name: 'Digitaler Zwilling', description: 'Gehäuse mit echten LED-Farben und Live-Temperaturen (Hybrid)', minW: 6, minH: 6, defW: 10, defH: 10, render: p => <TwinWidget {...p} /> },
   { type: 'session', name: 'Gaming-Session', description: 'Laufende Session', minW: 5, minH: 3, defW: 9, defH: 4, render: p => <SessionWidget {...p} /> },
 ];
 

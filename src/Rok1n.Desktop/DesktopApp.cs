@@ -15,6 +15,7 @@ public sealed class DesktopApp : ApplicationContext
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public Rok1nHost Host { get; }
+    private RawKeyboard? _rawKeys;
     public DesktopSettings Settings { get; }
     public CoreWebView2Environment? WebEnvironment { get; private set; }
     public Icon AppIcon { get; }
@@ -47,6 +48,8 @@ public sealed class DesktopApp : ApplicationContext
             Unprotect = t => Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(t), null, DataProtectionScope.CurrentUser)),
             OnLanChanged = (lan, _) => Firewall.Apply(lan),
             StartFanWatchdog = FanWatchdog.Start,
+            AudioFactory = () => new Rok1n.Sensors.Windows.WasapiAudioCapture(),
+            ScreenFactory = () => new Rok1n.Sensors.Windows.GdiScreenCapture(),
         });
         Host.Engine.Alerts.AlertRaised += (_, a) => _ui.Post(_ => Notify(a), null);
         // Nach Standby/Ruhezustand sofort neu messen (die Engine erkennt die Lücke selbst und schreibt nichts fort).
@@ -68,7 +71,7 @@ public sealed class DesktopApp : ApplicationContext
 
     private async Task StartAsync(bool hidden)
     {
-        try { await Host.StartAsync(); }
+        try { await Host.StartAsync(); try { _rawKeys = new RawKeyboard(() => Host.Ambient, () => Host.Store.Settings.Ambient.ReactiveKeys && Host.Ambient is not null); } catch (Exception rex) { Rok1n.Core.Util.Log.Warn("Raw Input: " + rex.Message); } }
         catch (Exception ex)
         {
             MessageBox.Show($"Der RØK1N-Dienst konnte nicht gestartet werden:\n{ex.Message}", "RØK1N", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -201,7 +204,14 @@ public sealed class DesktopApp : ApplicationContext
         switch (cmd)
         {
             case "getState": break;
-            case "autostart": DesktopSettings.AutostartEnabled = B(); break;
+            case "autostart": DesktopSettings.SetAutostartMode(B() ? "normal" : "off"); break;
+            case "autostartMode":
+                if (m.TryGetProperty("value", out var am) && am.GetString() is "off" or "normal" or "admin")
+                {
+                    var err = DesktopSettings.SetAutostartMode(am.GetString()!);
+                    if (err is not null) _tray.ShowBalloonTip(5000, "RØK1N", "Autostart: " + err, ToolTipIcon.Warning);
+                }
+                break;
             case "startMinimized": Settings.StartMinimized = B(); break;
             case "alwaysOnTop": Settings.AlwaysOnTop = B(); if (_main is not null) _main.TopMost = Settings.AlwaysOnTop; break;
             case "notifications": Settings.Notifications = B(); break;
@@ -232,7 +242,7 @@ public sealed class DesktopApp : ApplicationContext
             type = "state",
             state = new
             {
-                autostart = DesktopSettings.AutostartEnabled, Settings.StartMinimized, Settings.AlwaysOnTop, Settings.OverlayVisible, Settings.OverlayClickThrough,
+                autostart = DesktopSettings.AutostartMode != "off", autostartMode = DesktopSettings.AutostartMode, Settings.StartMinimized, Settings.AlwaysOnTop, Settings.OverlayVisible, Settings.OverlayClickThrough,
                 Settings.StealthVisible, Settings.Notifications, Settings.CinemaScreen, Settings.ImmersiveOnStart, Settings.PanelScreen, panelVisible = _panel is { IsDisposed: false }, Portable,
                 elevated = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator),
                 hotkeys = new { overlay = Settings.HotkeyOverlay, main = Settings.HotkeyMain, stealth = Settings.HotkeyStealth, cinema = Settings.HotkeyCinema },
@@ -335,6 +345,7 @@ public sealed class DesktopApp : ApplicationContext
         _exiting = true;
         foreach (var f in Forms().ToList()) { try { f.Close(); } catch { } }
         _tray.Visible = false; _tray.Dispose();
+        try { _rawKeys?.Dispose(); } catch { }
         for (int i = 1; i <= 4; i++) Native.UnregisterHotKey(_hotkeys.Handle, i);
         _hotkeys.DestroyHandle();
         try { Host.DisposeAsync().AsTask().Wait(5000); } catch { }

@@ -17,4 +17,9 @@ RØK1N verwendet folgende Komponenten unverändert als Bibliotheken.
 
 Nicht mitgeliefert, aber optional nutzbar: **PawnIO**-Treiber (https://pawnio.eu) für CPU-Temperaturen, Mainboard-Sensoren und Spannungen über LibreHardwareMonitor. Er ersetzt den als unsicher eingestuften WinRing0-Treiber. Das Setup lädt auf Wunsch das offizielle Installationsprogramm von GitHub (namazso/PawnIO.Setup) und startet es mit Zustimmung des Nutzers (UAC); RØK1N selbst enthält den Treiber nicht.
 
+Nicht mitgeliefert, aber optional nutzbar: **OpenRGB** (https://openrgb.org, GPL-2.0) für AMBIENT STUDIO. Das Setup lädt auf Wunsch das offizielle Installationspaket (Version 1.1, codeberg.org/OpenRGB) und installiert es still mit Zustimmung des Nutzers (UAC). RØK1N enthält keinen OpenRGB-Code; es spricht nur über das dokumentierte SDK-Netzwerkprotokoll (127.0.0.1) mit OpenRGB und startet das installierte Programm bei Bedarf mit `--server --server-host 127.0.0.1 --startminimized`.
+
 Die Quelltexte der MPL-2.0-Komponenten sind unter den angegebenen Adressen verfügbar. RØK1N verändert diese Dateien nicht.
+
+## NAudio.Wasapi (MIT)
+Copyright (c) Mark Heath. Verwendet für den Audio Reactor (WASAPI-Loopback und optional Mikrofon). https://github.com/naudio/NAudio – Lizenz: MIT.

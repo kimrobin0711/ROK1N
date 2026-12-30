@@ -6,7 +6,7 @@ const wv: WebView | undefined = (globalThis as unknown as { chrome?: { webview?:
 
 export interface DesktopState {
   autostart: boolean; startMinimized: boolean; alwaysOnTop: boolean; overlayVisible: boolean; overlayClickThrough: boolean;
-  stealthVisible: boolean; elevated: boolean; portable: boolean; notifications: boolean;
+  stealthVisible: boolean; elevated: boolean; autostartMode?: 'off' | 'normal' | 'admin'; portable: boolean; notifications: boolean;
   hotkeys: { overlay: string; main: string; stealth: string; cinema: string };
   screens: { index: number; name: string; width: number; height: number; primary: boolean }[];
   cinemaScreen: number; version: string; immersiveOnStart?: boolean; panelScreen?: number; panelVisible?: boolean;

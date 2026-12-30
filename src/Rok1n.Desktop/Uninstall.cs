@@ -29,6 +29,8 @@ internal static class Uninstall
         foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
             try { File.Delete(Path.Combine(Environment.GetFolderPath(folder), "RØK1N.lnk")); } catch { }
         try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true); k?.DeleteValue("ROK1N", false); } catch { }
+        // Autostart mit Adminrechten (Aufgabenplanung) – Löschen fragt ggf. einmal nach Adminrechten
+        try { if (DesktopSettings.AdminAutostart) DesktopSettings.SetAutostartMode("off"); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ROK1N", false); } catch { }
         try { Process.Start(new ProcessStartInfo("netsh", $"advfirewall firewall delete rule name=\"{Firewall.RuleName}\"") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); } catch { }
 

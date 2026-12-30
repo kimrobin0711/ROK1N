@@ -20,6 +20,7 @@ import { HistoryView } from './History';
 import { LabView } from './Lab';
 import { SettingsView } from './Settings';
 import { MobileRig } from './MobileRig';
+import { MobileLight } from './ambient/MobileLight';
 
 function MobileLive() {
   const st = useStore(); const s = st.snapshot;
@@ -79,9 +80,10 @@ export function MobileShell({ path }: { path: string }) {
       case '/thermal': return <MobileRig />;
       case '/lab': return <LabView />;
       case '/settings': return <SettingsView />;
+      case '/light': return <MobileLight />;
       case '/more': return (
         <div className="page m-more">
-          {[['/systems', 'Systeme', Icon.systems], ['/alerts', 'Warnungen', Icon.alerts], ['/history', 'Verlauf & Sessions', Icon.history], ['/lab', 'Hardware Lab', Icon.lab], ['/settings', 'Optionen', Icon.settings]].map(([p, l, I]) => {
+          {[['/light', 'Licht', Icon.ambient], ['/systems', 'Systeme', Icon.systems], ['/alerts', 'Warnungen', Icon.alerts], ['/history', 'Verlauf & Sessions', Icon.history], ['/lab', 'Hardware Lab', Icon.lab], ['/settings', 'Optionen', Icon.settings]].map(([p, l, I]) => {
             const C = I as () => ReactNode;
             return <button key={p as string} className="m-link" onClick={() => navigate(p as string)}><C /><span>{l as string}</span></button>;
           })}
@@ -90,7 +92,7 @@ export function MobileShell({ path }: { path: string }) {
       default: return <MobileLive />;
     }
   })();
-  const active = path === '/thermal' ? '/rig' : ['/systems', '/alerts', '/history', '/lab', '/settings'].includes(path) ? '/more' : path;
+  const active = path === '/thermal' ? '/rig' : ['/systems', '/alerts', '/history', '/lab', '/settings', '/light'].includes(path) ? '/more' : path;
   return (
     <div className="m-shell">
       <header className="m-top">

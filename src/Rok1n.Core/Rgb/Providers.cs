@@ -76,7 +76,7 @@ public sealed class SimulationRgbProvider : IRgbProvider
     private RgbDevice Fans() => Make("sim:fans", "Simulierte Gehäuselüfter (3×)", RgbDeviceType.Fan,
         [new("Lüfter 1", "linear", 12, 0, 0, null), new("Lüfter 2", "linear", 12, 0, 0, null), new("Lüfter 3", "linear", 12, 0, 0, null)], i => $"Lüfter {i / 12 + 1} LED {i % 12 + 1}");
     private RgbDevice Strip() => Make("sim:strip", "Simulierter LED-Streifen", RgbDeviceType.LedStrip, [new("Streifen", "linear", 30, 0, 0, null)], i => $"LED {i + 1}");
-    private RgbDevice Board() => Make("sim:board", "Simuliertes Mainboard", RgbDeviceType.Motherboard, [new("Onboard", "linear", 6, 0, 0, null)], i => $"LED {i + 1}");
+    private RgbDevice Board() => Make("sim:board", "Simuliertes Mainboard", RgbDeviceType.Motherboard, [new("Onboard", "linear", 6, 0, 0, null), new("JRAINBOW1", "linear", 160, 0, 0, null)], i => i < 6 ? $"LED {i + 1}" : $"ARGB LED {i - 5}");
 
     private RgbDevice Make(string id, string name, RgbDeviceType type, List<RgbGeometry.ZoneInput> zones, Func<int, string> ledName) => new()
     {
@@ -117,6 +117,20 @@ public sealed class OpenRgbProvider(Func<(string host, int port)> endpoint, RgbR
     private readonly HashSet<string> _controlled = [];
     private DateTimeOffset _nextTry = DateTimeOffset.MinValue;
     private double _writeMs;
+    private DateTimeOffset _nextRescan = DateTimeOffset.MinValue;
+    private volatile bool _rescan;
+    /// <summary>Geräte beim nächsten Durchlauf neu einlesen.</summary>
+    public void Rescan() => _rescan = true;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(string dev, string zone, int size)> _resize = new();
+    /// <summary>Zonengröße ändern – wird im nächsten Durchlauf auf dem Lichtthread an OpenRGB geschickt.</summary>
+    public string? RequestResize(string deviceId, string zone, int size)
+    {
+        var d = _devices.FirstOrDefault(x => x.Id == deviceId); var z = d?.Zones.FirstOrDefault(x => x.Name == zone);
+        if (d is null || z is null) return "Gerät oder Zone nicht gefunden.";
+        if (z.Max <= 0 || z.Min == z.Max) return "Die Größe dieser Zone lässt sich nicht ändern.";
+        if (size < z.Min || size > z.Max) return $"Erlaubt sind {z.Min} bis {z.Max} LEDs.";
+        _resize.Enqueue((deviceId, zone, size)); return null;
+    }
 
     public string Id => "openrgb";
     public string Name => "OpenRGB";
@@ -132,7 +146,14 @@ public sealed class OpenRgbProvider(Func<(string host, int port)> endpoint, RgbR
             if (_c.Connected)
             {
                 _c.Drain();
-                if (_c.DevicesChanged) { _c.DevicesChanged = false; Discover(); }
+                while (_resize.TryDequeue(out var rz))
+                    if (_raw.TryGetValue(rz.dev, out var rc) && _devices.FirstOrDefault(x => x.Id == rz.dev) is { } rd)
+                    {
+                        var zi = rd.Zones.FindIndex(x => x.Name == rz.zone);
+                        if (zi >= 0) { _c.ResizeZone(rd.ProviderIndex, zi, rz.size); _rescan = true; Log.Info($"OpenRGB: Zone {rz.zone} von {rd.Name} auf {rz.size} LEDs gesetzt"); }
+                    }
+                // OpenRGB meldet Zonengrößen-Änderungen (Resize) nicht immer – daher zusätzlich regelmäßig neu einlesen
+                if (_c.DevicesChanged || _rescan || now >= _nextRescan) { _c.DevicesChanged = false; _rescan = false; _nextRescan = now + TimeSpan.FromSeconds(15); Discover(); }
                 return;
             }
             if (now < _nextTry) return;
@@ -170,7 +191,7 @@ public sealed class OpenRgbProvider(Func<(string host, int port)> endpoint, RgbR
                 ? (RgbSupport.Untested, "Echtzeit-Modus „Direct“ vorhanden – auf deiner Hardware noch nicht bestätigt")
                 : perLedNoSave ? (RgbSupport.Partial, "Kein „Direct“-Modus – RØK1N steuert das Gerät nicht, um Schreibvorgänge in den Gerätespeicher zu vermeiden")
                 : (RgbSupport.Unsupported, "Keine Einzel-LED-Steuerung – nur Hardware-Effekte des Geräts");
-            var zones = c.Zones.Select((z, k) => new RgbZone(z.Name, z.Kind, c.Zones.Take(k).Sum(x => x.Count), z.Count, z.MatrixW, z.MatrixH)).ToList();
+            var zones = c.Zones.Select((z, k) => new RgbZone(z.Name, z.Kind, c.Zones.Take(k).Sum(x => x.Count), z.Count, z.MatrixW, z.MatrixH, z.Min, z.Max)).ToList();
             var dev = new RgbDevice
             {
                 Id = id, ProviderId = Id, ProviderIndex = i, Name = c.Name, Vendor = c.Vendor, Description = c.Description, Location = c.Location, Type = type,
@@ -184,6 +205,13 @@ public sealed class OpenRgbProvider(Func<(string host, int port)> endpoint, RgbR
             // Rest aus einem Absturz: ursprünglichen Modus sofort wiederherstellen
             if (restore.Get(id) is { } e && !_controlled.Contains(id)) RestoreFrom(dev, e);
         }
+        // Geändertes Gerät (z. B. neue Zonengröße) neu in den Echtzeit-Modus holen
+        foreach (var d in list)
+            if (_controlled.Contains(d.Id) && _devices.FirstOrDefault(o => o.Id == d.Id) is { } old && old.Leds.Count != d.Leds.Count)
+            {
+                _controlled.Remove(d.Id);
+                Log.Info($"RGB: {d.Name} hat jetzt {d.Leds.Count} LEDs (vorher {old.Leds.Count})");
+            }
         _devices = list;
         Status = new("connected", $"{list.Count} Geräte", $"Protokoll {_c.Protocol} (Server {_c.ServerProtocol})");
     }
@@ -267,5 +295,48 @@ public static class RgbConflicts
     public static bool OpenRgbRunning()
     {
         try { var ps = Process.GetProcessesByName("OpenRGB"); var r = ps.Length > 0; foreach (var x in ps) x.Dispose(); return r; } catch { return false; }
+    }
+}
+
+/// <summary>Startet ein installiertes OpenRGB bei Bedarf – mit SDK-Server nur auf diesem PC (127.0.0.1).</summary>
+public static class OpenRgbLauncher
+{
+    public static string? FindExe()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "\\Programs" })
+        {
+            if (string.IsNullOrEmpty(root)) continue;
+            var p = Path.Combine(root, "OpenRGB", "OpenRGB.exe");
+            if (File.Exists(p)) return p;
+        }
+        try
+        {
+            foreach (var hive in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+            {
+                using var k = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+                if (k is null) continue;
+                foreach (var n in k.GetSubKeyNames())
+                {
+                    using var sk = k.OpenSubKey(n);
+                    if (sk?.GetValue("DisplayName") is string dn && dn.StartsWith("OpenRGB", StringComparison.OrdinalIgnoreCase)
+                        && sk.GetValue("InstallLocation") is string loc && File.Exists(Path.Combine(loc, "OpenRGB.exe"))) return Path.Combine(loc, "OpenRGB.exe");
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static bool Start(string exe, int port)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, $"--server --server-host 127.0.0.1 --server-port {port} --startminimized")
+            { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! });
+            Log.Info($"OpenRGB gestartet (SDK-Server 127.0.0.1:{port}): {exe}");
+            return p is not null;
+        }
+        catch (Exception ex) { Log.Warn("OpenRGB ließ sich nicht starten: " + ex.Message, "openrgb-start"); return false; }
     }
 }

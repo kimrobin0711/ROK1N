@@ -65,9 +65,21 @@ public class WebForm : Form
         // Nur eigene Seiten im Fenster – externe Links öffnen im Standardbrowser.
         wv.NavigationStarting += (_, a) =>
         {
-            if (!a.Uri.StartsWith(_app.Host.LocalUrl, StringComparison.OrdinalIgnoreCase)) { a.Cancel = true; _app.OpenExternal(a.Uri); }
+            if (!a.Uri.StartsWith(_app.Host.LocalUrl, StringComparison.OrdinalIgnoreCase)) { a.Cancel = true; _app.OpenExternal(a.Uri); return; }
+            // API-Antworten (Exporte, Berichte) nie als Seite im App-Fenster öffnen
+            if (Uri.TryCreate(a.Uri, UriKind.Absolute, out var u) && u.AbsolutePath.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)) a.Cancel = true;
         };
         wv.NewWindowRequested += (_, a) => { a.Handled = true; _app.OpenExternal(a.Uri); };
+        // Exporte (CSV, JSON, Diagnose) landen im Download-Ordner; danach zeigt der Explorer die Datei an
+        wv.DownloadStarting += (_, a) =>
+        {
+            var op = a.DownloadOperation;
+            op.StateChanged += (_, _) =>
+            {
+                if (op.State != Microsoft.Web.WebView2.Core.CoreWebView2DownloadState.Completed) return;
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{op.ResultFilePath}\"") { UseShellExecute = true }); } catch { }
+            };
+        };
         wv.WebMessageReceived += (_, a) =>
         {
             try { using var doc = JsonDocument.Parse(a.WebMessageAsJson); _app.HandleMessage(this, doc.RootElement); } catch { }

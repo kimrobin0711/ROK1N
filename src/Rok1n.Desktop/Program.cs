@@ -11,6 +11,11 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (Array.IndexOf(args, "--admin-autostart") is var ai and >= 0 && ai + 1 < args.Length)
+        {
+            Environment.ExitCode = DesktopSettings.DoAdminAutostart(args[ai + 1], Environment.ProcessPath!) is null ? 0 : 1;
+            return;
+        }
         if (args.Contains("--fan-watchdog-launch")) { FanWatchdog.Launch(args); return; }
         if (args.Contains("--fan-watchdog")) { FanWatchdog.Run(args); return; }
         if (args.Contains("--uninstall"))

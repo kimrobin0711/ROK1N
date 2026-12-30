@@ -19,6 +19,8 @@ namespace Rok1n.Server;
 public sealed class Rok1nHostOptions
 {
     public required string DataDirectory { get; init; }
+    /// <summary>Ordner mit den Renderskripten (Standard: render/ neben der App).</summary>
+    public string? RenderScripts { get; init; }
     public required Func<ISensorSource> SourceFactory { get; init; }
     public string? WebRoot { get; init; }
     public Func<string, string>? Protect { get; init; }
@@ -29,6 +31,9 @@ public sealed class Rok1nHostOptions
     public Func<bool, int, string?>? OnLanChanged { get; init; }
     /// <summary>Startet den Lüfter-Wächterprozess (Desktop-App): Markierungsdatei → gestartet. Ohne Wächter kein Expertenmodus auf echter Hardware.</summary>
     public Func<string, bool>? StartFanWatchdog { get; init; }
+    /// <summary>Audio Reactor / Screen Sync (nur Windows). Im Demo-Modus werden Simulationen verwendet.</summary>
+    public Func<Rok1n.Core.Rgb.IAudioCapture>? AudioFactory { get; init; }
+    public Func<Rok1n.Core.Rgb.IScreenCapture>? ScreenFactory { get; init; }
 }
 
 /// <summary>
@@ -70,7 +75,13 @@ public sealed class Rok1nHost : IAsyncDisposable
         Remotes = new RemoteSystemsService(Store, Hub, Json);
         Engine.SnapshotReady += (_, _) =>
         {
-            if (!_fansChecked) { _fansChecked = true; InitFans(); Ambient ??= new Rok1n.Core.Rgb.AmbientEngine(() => Store.Settings.Ambient, () => Engine.Latest, _o.DataDirectory, Engine.IsDemo); }
+            if (!_fansChecked) { _fansChecked = true; InitFans(); if (Ambient is null)
+                {
+                    var amb = new Rok1n.Core.Rgb.AmbientEngine(() => Store.Settings.Ambient, () => Engine.Latest, _o.DataDirectory, Engine.IsDemo);
+                    amb.AudioFactory = Engine.IsDemo ? () => new Rok1n.Core.Rgb.SimulatedAudio() : _o.AudioFactory;
+                    amb.ScreenFactory = Engine.IsDemo ? () => new Rok1n.Core.Rgb.SimulatedScreen() : _o.ScreenFactory;
+                    Ambient = amb;
+                } }
             // Solange gesteuert wird: alle 5 s prüfen, ob der Wächter noch läuft (sonst neu starten, notfalls freigeben)
             if (Fans is { Controlling: true } f && !Engine.IsDemo && _o.StartFanWatchdog is { } start && DateTime.UtcNow - _lastWatchdogCheck > TimeSpan.FromSeconds(5))
             {
@@ -78,6 +89,11 @@ public sealed class Rok1nHost : IAsyncDisposable
                 if (!start(f.MarkerPath)) f.ReleaseAll("Wächterprozess fehlt");
             }
         };
+        // Digital Twin: optionales lokales Blender-Rendering (Skripte liegen neben der App unter tools/photo-render/)
+        var scripts = o.RenderScripts ?? Environment.GetEnvironmentVariable("ROK1N_RENDER") ?? Path.Combine(AppContext.BaseDirectory, "tools", "photo-render");
+        TwinRenderer = new Rok1n.Core.Twin.BlenderRenderer(o.DataDirectory, scripts, () => Engine.Latest?.ActiveSession is not null);
+        TwinRenderer.Completed += key => Store.Update(s => s.Ambient.TwinActive = "cache:" + key);   // neuer Rendersatz automatisch in allen Ansichten
+        Engine.SnapshotReady += (_, _) => TwinApi.GuardGaming(this);
         Rok1n.Core.Util.PowerEvents.Suspending += OnSuspend;
         Rok1n.Core.Util.PowerEvents.Resuming += OnResume;
     }
@@ -88,6 +104,7 @@ public sealed class Rok1nHost : IAsyncDisposable
     public Rok1n.Core.Fans.FanControlService? Fans { get; private set; }
     /// <summary>AMBIENT STUDIO – Licht-Engine (steuert Hardware nur nach ausdrücklichem Einschalten).</summary>
     public Rok1n.Core.Rgb.AmbientEngine? Ambient { get; private set; }
+    public Rok1n.Core.Twin.BlenderRenderer TwinRenderer { get; }
     public string FansDataMarker => Path.Combine(_o.DataDirectory, "fan-control.active");
 
     /// <summary>Grund, warum der Expertenmodus nicht verfügbar ist (null = verfügbar).</summary>
@@ -216,19 +233,31 @@ public sealed class Rok1nHost : IAsyncDisposable
         Api.Map(app, this);
         FanApi.Map(app, this);
         AmbientApi.Map(app, this);
+        TwinApi.Map(app, this);
+        // lokal gerenderte Zwillings-Sätze (Cache im Datenordner)
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(TwinRenderer.CacheDir), RequestPath = "/twin-cache", ServeUnknownFileTypes = false, ContentTypeProvider = GlbTypes(),
+            OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache",
+        });
 
+        static Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider GlbTypes() { var t = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider(); t.Mappings[".glb"] = "model/gltf-binary"; t.Mappings[".hdr"] = "image/vnd.radiance"; return t; }
         var root = _o.WebRoot ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
         if (Directory.Exists(root))
         {
             var fp = new PhysicalFileProvider(root);
             app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp });
+            var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+            types.Mappings[".glb"] = "model/gltf-binary"; types.Mappings[".hdr"] = "image/vnd.radiance";   // Modelle der 3D-Ansicht
             app.UseStaticFiles(new StaticFileOptions
             {
-                FileProvider = fp,
+                FileProvider = fp, ContentTypeProvider = types,
                 OnPrepareResponse = c =>
                 {
-                    var p = c.File.Name;
-                    c.Context.Response.Headers.CacheControl = p.EndsWith(".html") || p == "sw.js" ? "no-cache" : "public, max-age=31536000, immutable";
+                    // Nur die Build-Dateien unter /assets tragen einen Inhalts-Hash im Namen und dürfen dauerhaft im Cache bleiben.
+                    // Modelle, Manifeste und die Zwillings-Registry behalten ihren Namen über Versionen hinweg → immer nachfragen (ETag).
+                    var immutable = c.Context.Request.Path.StartsWithSegments("/assets");
+                    c.Context.Response.Headers.CacheControl = immutable ? "public, max-age=31536000, immutable" : "no-cache";
                 }
             });
             app.MapFallback(async ctx =>

@@ -13,3 +13,4 @@ test-results/
 playwright-report/
 tools/*.exe
 tools/*-LICENSE.txt
+__pycache__/

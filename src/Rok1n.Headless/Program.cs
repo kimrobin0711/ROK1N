@@ -33,6 +33,10 @@ foreach (var c in new[] { Path.Combine(AppContext.BaseDirectory, "wwwroot"), Pat
 await using var host = new Rok1nHost(new Rok1nHostOptions
 {
     DataDirectory = data, SourceFactory = Factory, WebRoot = webRoot,
+#if ROK1N_WINDOWS
+    AudioFactory = () => new Rok1n.Sensors.Windows.WasapiAudioCapture(),
+    ScreenFactory = () => new Rok1n.Sensors.Windows.GdiScreenCapture(),
+#endif
     PortOverride = portIdx >= 0 && portIdx + 1 < args.Length ? int.Parse(args[portIdx + 1]) : null
 });
 if (args.Contains("--lan")) host.Store.Update(s => s.NetworkAccess.LanEnabled = true);

@@ -79,6 +79,55 @@ public sealed class DesktopSettings
         }
         catch { }
     }
+    // ---------- Autostart mit Adminrechten (Aufgabenplanung) ----------
+    private static bool? _adminTask;
+    public static bool AdminAutostart => _adminTask ??= Rok1n.Core.Setup.AdminAutostart.Exists();
+
+    /// <summary>off | normal | admin</summary>
+    public static string AutostartMode => AdminAutostart ? "admin" : AutostartEnabled ? "normal" : "off";
+
+    public static string? SetAutostartMode(string mode)
+    {
+        string? err = null;
+        if (mode == "admin")
+        {
+            if (!AdminAutostart) err = RunAdminHelper("create");
+            if (err is null) AutostartEnabled = false;   // nicht doppelt starten
+        }
+        else
+        {
+            if (AdminAutostart) err = RunAdminHelper("delete");
+            AutostartEnabled = mode == "normal";
+        }
+        _adminTask = null;
+        return err;
+    }
+
+    /// <summary>Aufgabe anlegen/löschen braucht Adminrechte: läuft RØK1N ohne, fragt Windows einmal nach.</summary>
+    private static string? RunAdminHelper(string action)
+    {
+        var elevated = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        if (elevated) return DoAdminAutostart(action, Environment.ProcessPath!);
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, $"--admin-autostart {action}") { UseShellExecute = true, Verb = "runas" });
+            if (p is null) return "Konnte nicht gestartet werden";
+            p.WaitForExit(30000);
+            return p.ExitCode == 0 ? null : "Aufgabe konnte nicht geändert werden";
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { return "Abgebrochen – Windows hat keine Adminrechte erhalten"; }
+        catch (Exception ex) { return ex.Message; }
+    }
+
+    public static string? DoAdminAutostart(string action, string exe)
+    {
+        if (action == "delete") return Rok1n.Core.Setup.AdminAutostart.Delete() ? null : "Aufgabe ließ sich nicht löschen";
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+        var (ok, error) = Rok1n.Core.Setup.AdminAutostart.Create(exe, user);
+        Rok1n.Core.Util.Log.Info(ok ? "Autostart mit Adminrechten eingerichtet (Aufgabenplanung)" : "Autostart mit Adminrechten fehlgeschlagen: " + error);
+        return ok ? null : error;
+    }
+
     public static bool AutostartEnabled
     {
         get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("ROK1N") is string; }

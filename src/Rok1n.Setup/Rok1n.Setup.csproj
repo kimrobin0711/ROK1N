@@ -25,6 +25,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Rok1n.Core\Setup\InstallPayload.cs" Link="Core\InstallPayload.cs" />
+    <Compile Include="..\Rok1n.Core\Setup\AdminAutostart.cs" Link="Core\AdminAutostart.cs" />
     <EmbeddedResource Include="rok1n.ico" LogicalName="rok1n.ico" />
     <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" Condition="Exists('$(PayloadZip)')" />
   </ItemGroup>
