@@ -122,5 +122,6 @@ if os.path.exists(f'{P}layers.json'):     # Explosionsansicht: Komponentenebenen
         bb = (int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1)
         imgio.save(np.ascontiguousarray(im[bb[1]:bb[3], bb[0]:bb[2]]), f'{OUT}/layer_{g}.webp', quality=90)
         man['layers'].append({'g': g, 'file': f'layer_{g}.webp', 'x': bb[0], 'y': bb[1], 'w': bb[2] - bb[0], 'h': bb[3] - bb[1], 'dx': round(d['dx'], 1), 'dy': round(d['dy'], 1)})
+if KIND == 'desk': import nameplate; man['nameplate'] = nameplate.corners(W, H)
 json.dump(man, open(f'{OUT}/manifest.json', 'w'))
 print('ok', W, H, man['bbox'], sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)) // 1024, 'KB')

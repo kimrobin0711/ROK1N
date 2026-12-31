@@ -49,9 +49,9 @@ export type RtProfile = 'natural' | 'cinematic' | 'immersive';
 const RT_ORDER: RtProfile[] = ['natural', 'cinematic', 'immersive'];
 interface RtLook { env: number; envDim: number; key: number; keyDim: number; keyPos: [number, number, number]; keyCol: [number, number, number]; room: number; roomDim: number; irK: number; bloom: number; wsEnv: number; wsKey: number; wsRoom: number; wsIn: number; wsIr: number }
 const RT_LOOKS: Record<RtProfile, RtLook> = {
-  natural: { env: 0.85, envDim: 0.15, key: 11, keyDim: 2, keyPos: [-0.3, -0.95, 1.65], keyCol: [1, 0.94, 0.86], room: 0.95, roomDim: 0.25, irK: 0.85, bloom: 0.16, wsEnv: 0.5, wsKey: 1.2, wsRoom: 0.8, wsIn: 0.3, wsIr: 1.5 },
-  cinematic: { env: 0.8, envDim: 0.15, key: 6, keyDim: 1.5, keyPos: [-0.95, -0.95, 0.95], keyCol: [1, 0.975, 0.94], room: 0.55, roomDim: 0.25, irK: 1.0, bloom: 0.22, wsEnv: 0.34, wsKey: 0.9, wsRoom: 0.7, wsIn: 0.35, wsIr: 1.4 },
-  immersive: { env: 0.6, envDim: 0.1, key: 0.5, keyDim: 0.2, keyPos: [-0.95, -0.95, 0.95], keyCol: [0.72, 0.8, 1], room: 0.10, roomDim: 0.06, irK: 1.35, bloom: 0.3, wsEnv: 0.3, wsKey: 0.05, wsRoom: 0.6, wsIn: 0.05, wsIr: 2.4 },
+  natural: { env: 0.85, envDim: 0.15, key: 11, keyDim: 2, keyPos: [-0.3, -0.95, 1.65], keyCol: [1, 0.94, 0.86], room: 0.95, roomDim: 0.25, irK: 0.55, bloom: 0.16, wsEnv: 0.5, wsKey: 1.2, wsRoom: 0.8, wsIn: 0.3, wsIr: 1.5 },
+  cinematic: { env: 0.8, envDim: 0.15, key: 6, keyDim: 1.5, keyPos: [-0.95, -0.95, 0.95], keyCol: [1, 0.975, 0.94], room: 0.55, roomDim: 0.25, irK: 0.62, bloom: 0.22, wsEnv: 0.34, wsKey: 0.9, wsRoom: 0.7, wsIn: 0.35, wsIr: 1.4 },
+  immersive: { env: 0.6, envDim: 0.1, key: 0.5, keyDim: 0.2, keyPos: [-0.95, -0.95, 0.95], keyCol: [0.72, 0.8, 1], room: 0.10, roomDim: 0.06, irK: 0.95, bloom: 0.3, wsEnv: 0.3, wsKey: 0.05, wsRoom: 0.6, wsIn: 0.05, wsIr: 2.4 },
 };
 
 export class RtEngine {
@@ -61,7 +61,7 @@ export class RtEngine {
   private meshes: THREE.Mesh[] = []; private rotors: { obj: THREE.Object3D; axis: THREE.Vector3; key: string; angle: number; xg: string; c: THREE.Vector3 }[] = [];
   private groupObjs = new Map<string, THREE.Object3D[]>(); private cableMeshes: { mesh: THREE.Mesh; c: RtInfo['cables'][0] }[] = [];
   private led = new THREE.DataTexture(new Float32Array(256 * 4), 256, 1, THREE.RGBAFormat, THREE.FloatType); ledLock = false;
-  private key!: THREE.DirectionalLight; private keyPos0 = new THREE.Vector3(); private refl: ReturnType<typeof reflector> | null = null; private spills: { light: THREE.PointLight; fan: number; d: number; w: number }[] = []; private halos: { s: THREE.Sprite; fan: number }[] = []; private haloTex: THREE.CanvasTexture | null = null; private look: 'ambient' | 'studio' = 'ambient'; private keyBase = 1; private bloomN: ReturnType<typeof bloom> | null = null;
+  private key!: THREE.DirectionalLight; private keyPos0 = new THREE.Vector3(); private refl: ReturnType<typeof reflector> | null = null; private spills: { light: THREE.PointLight; fan: number; d: number; w: number }[] = []; private halos: { s: THREE.Sprite; fan: number }[] = []; private haloTex: THREE.CanvasTexture | null = null; private look: 'ambient' | 'studio' = 'ambient'; private bloomN: ReturnType<typeof bloom> | null = null;
   private tween: { from: [THREE.Vector3, THREE.Vector3, number]; to: [THREE.Vector3, THREE.Vector3, number]; t0: number; dur: number; arc?: boolean } | null = null;
   private dirty = true; private frames = 0; private tStat = 0; private cpuAcc = 0;
   private stats: RtStats = { fps: 0, cpuMs: 0, gpuMs: null, backend: '', calls: 0, triangles: 0, pr: 1, w: 0, h: 0 };
@@ -132,11 +132,11 @@ export class RtEngine {
       const k = new THREE.DirectionalLight(col, l.energy / (Math.PI * d2)); k.position.copy(p); k.target.position.copy(tgt);
       k.castShadow = true; const sc = k.shadow.camera as THREE.OrthographicCamera; sc.left = -0.5; sc.right = 0.5; sc.top = 0.5; sc.bottom = -0.5; sc.near = 0.5; sc.far = 3.8;
       k.shadow.radius = 10; k.shadow.blurSamples = 16; k.shadow.bias = -0.0004; k.shadow.normalBias = 0.002;
-      this.scene.add(k, k.target); this.key = k; this.keyBase = k.intensity; this.keyPos0.copy(p);
+      this.scene.add(k, k.target); this.key = k; this.keyPos0.copy(p);
     }
     for (const [k, rt] of Object.entries(info.rotors)) {
       const m = k.match(/^fan(\d)$/); if (!m) continue;
-      for (const [dd, w] of [[0.016, 1], [0.09, 0.55]] as [number, number][]) {
+      for (const [dd, w] of [[0.016, 1], [0.045, 0.45]] as [number, number][]) {
         const pl = new THREE.PointLight(0x000000, 0, 0.9, 2); const a = new THREE.Vector3(...rt.axis); pl.position.set(rt.c[0], rt.c[1], rt.c[2]).addScaledVector(a, dd);
         this.scene.add(pl); this.spills.push({ light: pl, fan: +m[1], d: dd, w });
       }
@@ -280,14 +280,14 @@ export class RtEngine {
     const a = this.look === 'ambient' && this.mode === 'real';   // Diagnose-Darstellungen behalten ihr eigenes Licht
     const real = this.mode === 'real' && (this.wsOn || a);
     const env = real ? this.envs[this.profile] ?? this.envs.natural : this.envs.cinematic ?? this.envs.natural; if (env && this.scene.environment !== env) this.scene.environment = env;
-    this.scene.environmentIntensity = this.wsOn ? P.wsEnv : a ? P.env - P.envDim * dimd : 1;
+    this.scene.environmentIntensity = this.wsOn ? P.wsEnv : a ? P.env - P.envDim * dimd : 0.2;
     if (this.key) {
-      this.key.intensity = this.wsOn ? P.wsKey : a ? P.key - P.keyDim * dimd : this.keyBase;
+      this.key.intensity = this.wsOn ? P.wsKey : a ? P.key - P.keyDim * dimd : 6 - 1.5 * dimd;
       const kp = real ? P.keyPos : null, t = this.key.target.position; const p0 = kp ? new THREE.Vector3(...kp) : this.keyPos0; if (!this.wsOn) this.key.position.copy(p0); void t;
       this.key.color.setRGB(...(real ? P.keyCol : [1, 0.97, 0.93] as [number, number, number]), THREE.LinearSRGBColorSpace);
     }
     this.deskIr.tint.array!.forEach((v, i) => (v as THREE.Vector3).fromArray(this.roomTint[i]).multiplyScalar(i === RT_ORDER.indexOf(this.profile) ? P.wsRoom : 0)); this.deskIr.k.value = P.wsIr;
-    this.G.room.value = this.wsOn ? P.wsIn : a ? P.room - P.roomDim * dimd : 1; this.G.irK.value = a ? P.irK : 0.7; this.G.bladeGlow.value = a ? 2.4 : 1.4;
+    this.G.room.value = this.wsOn ? P.wsIn : a ? P.room - P.roomDim * dimd : 0.95 - 0.15 * dimd; this.G.irK.value = a ? P.irK : 0.4; this.G.bladeGlow.value = a ? 2.4 : 1.4;
     if (this.bloomN) { this.bloomN.strength.value = a ? P.bloom : 0.1; this.bloomN.radius.value = a ? 0.45 : 0.22; }
   }
   setQuality(q: Quality) { if (q === this.quality && this.pipeline) return; this.quality = q; this.resize(); this.buildPipeline(); }

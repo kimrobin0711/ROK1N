@@ -87,7 +87,7 @@ test.describe('Immersion Update 5120×1440', () => {
   });
   test('OLED Black: absolutes Schwarz ohne Flächen', async ({ page }) => {
     await open(page);
-    await page.evaluate(() => { const k = 'rok1n.ui.v1'; const u = JSON.parse(localStorage.getItem(k) || '{}'); u.theme = 'oled'; localStorage.setItem(k, JSON.stringify(u)); });
+    await page.evaluate(() => { const k = 'rok1n.ui.v1'; const u = JSON.parse(localStorage.getItem(k) || '{}'); u.theme = 'oled'; localStorage.setItem(k, JSON.stringify(u)); localStorage.setItem(k + '.dirty', '1'); });
     await page.reload();
     await expect(page.locator('.top')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('oled');
@@ -157,6 +157,7 @@ test.describe('Desktop 1920×1080', () => {
   });
 
   test('Interaktive Explosion: Grad, Darstellungen, einzelner Ausbau, Fokus mit Live-Werten', async ({ page }) => {
+    test.setTimeout(120000);   // Software-Rendering in der Testumgebung
     const errors = await open(page, '/thermal');
     await page.locator('.tv-menu > button', { hasText: 'Modell' }).click(); await page.getByLabel('Explosionsansicht').check(); await page.keyboard.press('Escape');
     const xv = page.locator('.xv'); await expect(xv.locator('canvas.xv-gl')).toBeVisible({ timeout: 20000 });

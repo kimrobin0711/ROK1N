@@ -1,3 +1,4 @@
+import { drawNameplate, getNameplate } from '../../lib/nameplate';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ambient, type AmbientState } from '../../lib/ambient';
 import { TwinFpsContext, twinPerf } from '../../lib/twinPerf';
@@ -15,7 +16,7 @@ import { GLSL_COMMON, accentRGB, fitRect, fullscreenTri, glowBuffer, loadBitmap,
  */
 interface Light { kind: 'keys' | 'zone' | 'fan' | 'strip'; edge?: string; a?: number; b?: number; name: string; scale: number; gain: number; tex: number; ch: number; fan?: number; device?: string; zone?: { match?: string[]; side?: 'left' | 'right' | null } }
 export interface TwinPart { cx: number; cy: number; bbox: number[]; px: number }
-export interface TwinMan { kind?: string; /** eigene Grundbilder je Darstellungsmodus (gleiche Kamera, eigenes Lichtset) */ looks?: Record<string, { base: string; scale: number; open?: string }>; open?: string; w: number; h: number; baseScale: number; bbox: number[]; boxes: Record<string, number[]>; lights: Light[]; files: string[]; uv?: string; pid?: string; parts?: Record<string, TwinPart>; fans?: Record<string, { cx: number; cy: number; r: number; pos?: string; dir?: string; type?: string; size?: number }>; keys?: { n: string; u: number; v: number }[]; segments: number }
+export interface TwinMan { kind?: string; /** Ecken des Namensschilds [px, py, Tiefe] im Bild */ nameplate?: [number, number, number][]; /** eigene Grundbilder je Darstellungsmodus (gleiche Kamera, eigenes Lichtset) */ looks?: Record<string, { base: string; scale: number; open?: string }>; open?: string; w: number; h: number; baseScale: number; bbox: number[]; boxes: Record<string, number[]>; lights: Light[]; files: string[]; uv?: string; pid?: string; parts?: Record<string, TwinPart>; fans?: Record<string, { cx: number; cy: number; r: number; pos?: string; dir?: string; type?: string; size?: number }>; keys?: { n: string; u: number; v: number }[]; segments: number }
 type Man = TwinMan;
 /** Sicht-Ebene (Thermal/Load): je Bauteil-Code Farbe und Status. measured=false → schraffiert, nicht eingefärbt. */
 /** profile: 0 Präzise, 1 Cinematic, 2 Holografisch, 3 Blueprint · scan: Position der Scanlinie (0…1 der Bildbreite) oder undefiniert */
@@ -341,6 +342,25 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
       const platBox = (p: Platform) => man.boxes?.[p.box ?? ''] ?? man.bbox;
       const glow = glowBuffer(gl, man.w, man.h); const U = (n: string) => gl.getUniformLocation(prog, n);
       (canvas as unknown as { __twin: unknown }).__twin = { man };
+      // Namensschild auf dem Monitorfuß: eigenes Viereck in der Perspektive der Aufnahme. Es färbt das Licht der Fußplatte ein
+      // (Ergebnis = Hintergrund × Schildfarbe) und folgt damit Raumlicht, Modus und RGB, ohne eigenes Rendering.
+      const plate = man.nameplate ? (() => {
+        const pr = gl.createProgram()!; const sh = (t: number, src: string) => { const o = gl.createShader(t)!; gl.shaderSource(o, src); gl.compileShader(o); gl.attachShader(pr, o); };
+        sh(gl.VERTEX_SHADER, `#version 300 es
+uniform vec3 uC[4]; uniform vec4 uRect; uniform vec2 uImg; out vec2 uv;
+void main(){ int i = int[6](0, 1, 2, 0, 2, 3)[gl_VertexID]; vec2 s = uC[i].xy / uImg * uRect.zw + uRect.xy; uv = vec2(i == 1 || i == 2 ? 1. : 0., i > 1 ? 1. : 0.); gl_Position = vec4(vec2(s.x * 2. - 1., 1. - s.y * 2.) * uC[i].z, 0., uC[i].z); }`);
+        sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; uniform sampler2D t;
+void main(){ vec4 c = texture(t, uv); vec3 k = c.rgb / max(c.a, 0.01); vec3 f = mix(vec3(1.), k * k * 1.8, c.a); float a = min(min(min(f.r, f.g), f.b), 1.); o = vec4(f - a, a); }`);
+        gl.linkProgram(pr); const tex = texture2D(gl, drawNameplate() as never, false); gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 16);
+        const vao = gl.createVertexArray(); const L = (n: string) => gl.getUniformLocation(pr, n); const c = new Float32Array(man.nameplate!.flat());
+        return (r: number[]) => {
+          const old = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null; gl.useProgram(pr); gl.bindVertexArray(vao); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.uniform1i(L('t'), 0); gl.uniform3fv(L('uC'), c); gl.uniform4f(L('uRect'), r[0], r[1], r[2], r[3]); gl.uniform2f(L('uImg'), man.w, man.h);
+          gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.DST_COLOR, gl.SRC_ALPHA, gl.ZERO, gl.ONE); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.disable(gl.BLEND); gl.bindVertexArray(old); gl.useProgram(prog);
+        };
+      })() : null;
       let rect = [0, 0, 1, 1]; let lastSig = ''; let keyMapKey = ''; let keyMap: (number | null)[] = [];
       pickRef.current = (x, y) => {
         const px = Math.floor(((x / canvas.clientWidth) - rect[0]) / rect[2] * man.w), py = Math.floor(((y / canvas.clientHeight) - rect[1]) / rect[3] * man.h);
@@ -453,7 +473,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
           if (v.measured && c) { pv[i * 4] = lc8(c[0]); pv[i * 4 + 1] = lc8(c[1]); pv[i * 4 + 2] = lc8(c[2]); pv[i * 4 + 3] = 1; } else pv[i * 4 + 3] = v.unconfirmed ? 0.8 : 0.5;
           pv[64 + i * 4] = Math.max(0, Math.min(1, v.heat ?? 0)); }
         const pf = platRef.current;
-        let sig = `${W}x${H}|${studio}|${prof.label}|${lookMix.toFixed(3)}|${ledRef.current.toFixed(3)}|${hotRef.current}|${hpRef.current}|${hfRef.current}|${sfRef.current}|${op.v.toFixed(3)}|${pf ? JSON.stringify(pf) : '-'}|${vis?.rgb ? 1 : 0}|${sc ? sc.version : -1}|${vis ? `${vis.tint}|${vis.opacity}|${vis.selected}|${vis.profile ?? 0}|${vis.scan ?? -1}|${vis.reveal ?? -1}|${vis.morph ?? -1}|${pv.map(v => v.toFixed(3)).join(',')}` : '-'}|${zoomRef.current.join(',')}|`; for (let q = 0; q < 512 * 4; q += 4) sig += lut[q] + lut[q + 1] * 3 + lut[q + 2] * 7 + ','; sig += cols.map(v => v.toFixed(3)).join(',');
+        const np = !!plate && !vis && getNameplate(); let sig = `${W}x${H}|${np ? 1 : 0}|${studio}|${prof.label}|${lookMix.toFixed(3)}|${ledRef.current.toFixed(3)}|${hotRef.current}|${hpRef.current}|${hfRef.current}|${sfRef.current}|${op.v.toFixed(3)}|${pf ? JSON.stringify(pf) : '-'}|${vis?.rgb ? 1 : 0}|${sc ? sc.version : -1}|${vis ? `${vis.tint}|${vis.opacity}|${vis.selected}|${vis.profile ?? 0}|${vis.scan ?? -1}|${vis.reveal ?? -1}|${vis.morph ?? -1}|${pv.map(v => v.toFixed(3)).join(',')}` : '-'}|${zoomRef.current.join(',')}|`; for (let q = 0; q < 512 * 4; q += 4) sig += lut[q] + lut[q + 1] * 3 + lut[q + 2] * 7 + ','; sig += cols.map(v => v.toFixed(3)).join(',');
         if (sig === lastSig || !twinPerf.allow(perfId, !!(stRef.current as { currentGame?: string | null }).currentGame)) return;
         if (fpsRef.current && now - lastDrawAt.current < 1000 / fpsRef.current - 2) return; lastDrawAt.current = now;
         lastSig = sig; const tDraw = performance.now();
@@ -495,6 +515,7 @@ export function TwinPhoto({ st, pkg, onPick, screen, label, compact, vision, onP
         const main = () => { gl.viewport(0, 0, W, H); gl.uniform4f(U('uRect'), rect[0], rect[1], rect[2], rect[3]); gl.uniform1i(U('uPass'), 1); gl.drawArrays(gl.TRIANGLES, 0, 3); };
         if (lookMix < 1) { setLook(prevProf); glowPass(); main(); setLook(curProf); glowPass(); gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, lookMix); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); main(); gl.disable(gl.BLEND); }
         else { setLook(curProf); glowPass(); main(); }
+        if (np) plate!(rect);
         twinPerf.draw(perfId, performance.now() - tDraw); drawnRef.current?.(canvas);
       };
       raf = requestAnimationFrame(frame);

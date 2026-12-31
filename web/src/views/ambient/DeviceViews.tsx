@@ -1,4 +1,5 @@
 import { NOCACHE } from './photoGL';
+import { setNameplate, useNameplate } from '../../lib/nameplate';
 import { drawWs, loadWsScreen, saveWsScreen, type WsScreen } from './wsScreen';
 import { pumpValuesFrom } from '../../rt/pumpDisplay';
 import { useSnapshot } from '../../lib/store';
@@ -166,7 +167,7 @@ export function MatZoneEditor({ d, paint, onPaint }: { d: Device; paint: Record<
 export function DeskView({ st, onSelect, toggle }: { st: AmbientState; onSelect: (id: string) => void; toggle?: React.ReactNode }) {
   const canvas = useMemo(() => { const c = document.createElement('canvas'); c.width = 2048; c.height = 576; return c; }, []);
   const [ver, setVer] = useState(0); const stRef = useMemo(() => ({ st }), []); stRef.st = st;
-  const [scr, setScr] = useState<WsScreen>(() => { const v = loadWsScreen(); return v === 'live' ? 'wallpaper' : v; });
+  const plate = useNameplate(); const [scr, setScr] = useState<WsScreen>(() => { const v = loadWsScreen(); return v === 'live' ? 'wallpaper' : v; });
   useEffect(() => { if (scr === 'off') return; const draw = () => { drawWs(canvas, stRef.st, scr, null); setVer(v => v + 1); }; draw(); const t = setInterval(draw, scr === 'command' ? 1000 : 5000); return () => clearInterval(t); }, [canvas, stRef, scr]);
   const pick = (code: number | null) => {
     const s = stRef.st;
@@ -193,7 +194,8 @@ export function DeskView({ st, onSelect, toggle }: { st: AmbientState; onSelect:
       <div className="as-stage-pv"><PreviewProfilePicker /><PreviewLightSlider />
         <label className="as-pvlight">Monitor
           <select className="as-input sm" value={scr} onChange={e => { const v = e.target.value as WsScreen; setScr(v); saveWsScreen(v); }} aria-label="Monitorinhalt"><option value="off">Aus</option><option value="wallpaper">Hintergrund</option><option value="command">Command Center</option></select>
-        </label></div>
+        </label>
+        <label className="as-chk"><input type="checkbox" checked={plate} onChange={e => setNameplate(e.target.checked)} /> Namensschild</label></div>
     </div>
   );
 }

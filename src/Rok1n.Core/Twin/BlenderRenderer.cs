@@ -10,7 +10,7 @@ namespace Rok1n.Core.Twin;
 /// bei Fehler oder Abbruch bleibt das bisherige Modell aktiv. Das Ergebnis liegt im lokalen Cache (Schlüssel = visuelle Konfiguration).</summary>
 public sealed class BlenderRenderer
 {
-    public const string RendererVersion = "premium-1.46.0";
+    public const string RendererVersion = "premium-1.48.0";
     public sealed record BlenderInfo(string Path, string Version, bool Supported, string? Note);
     public sealed record CacheEntry(string Key, DateTime Created, string Device, double Seconds, string[] Views, TwinVisual Config);
     public sealed class JobState

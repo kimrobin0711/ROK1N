@@ -70,6 +70,13 @@ function merge(p: Partial<UiSettings>): UiSettings {
   return r;
 }
 
+/** Noch nicht beim Dienst angekommene Änderungen: überstehen Neuladen und Schließen, statt vom älteren Serverstand überschrieben zu werden */
+const DIRTY = KEY + '.dirty';
+const dirty = { get: () => { try { return localStorage.getItem(DIRTY) === '1'; } catch { return false; } }, set: (v: boolean) => { try { if (v) localStorage.setItem(DIRTY, '1'); else localStorage.removeItem(DIRTY); } catch { /* egal */ } } };
+/** In dieser Sitzung (oder kurz vor dem Neuladen) geändert: Eine noch unterwegs befindliche ältere Serverantwort darf das nicht mehr überschreiben. */
+let touched = dirty.get();
+function push() { window.clearTimeout(saveTimer); const v = version; api.put('/api/ui', current).then(() => { if (v === version) dirty.set(false); }).catch(() => { /* offline: lokal gespeichert, wird beim nächsten Start übertragen */ }); }
+
 export const ui = {
   get: () => current,
   subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
@@ -81,12 +88,13 @@ export const ui = {
     applyTheme(themeById(current.theme), current.glow);
     try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* ignore */ }
     window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => { api.put('/api/ui', current).catch(() => { /* offline: lokal gespeichert */ }); }, 800);
+    dirty.set(true); touched = true; saveTimer = window.setTimeout(push, 800);
     for (const l of listeners) l();
   },
   /** Serverseitige UI-Einstellungen übernehmen (gleiche Einstellungen in Desktop-App und Browser). */
   hydrate(server: Partial<UiSettings> | undefined) {
-    if (server && Object.keys(server).length > 0) { current = merge(server); version++; for (const l of listeners) l(); }
+    if (dirty.get()) push();   // lokaler Stand ist neuer
+    if (!touched && server && Object.keys(server).length > 0) { current = merge(server); version++; for (const l of listeners) l(); }
     applyTheme(themeById(current.theme), current.glow);
   },
 };

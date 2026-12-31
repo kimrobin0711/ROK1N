@@ -84,24 +84,9 @@ for k in range(9):
     t = k / 8; hz = 0.020 * math.sin(t * math.pi / 2) ** 0.6; sh = 1 - 0.18 * t ** 3
     rings.append((rrect_ring(0.44 * (1 - 0.02 * t ** 2), 0.085 * sh, 0.025), 0.004 + hz, KB_X, KB_Y - 0.115 + 0.004 * t))
 env(loft('palmrest', rings, m_rest))
-# --- Maus: Logitech MX Master 3S (124,9 × 84,3 × 51 mm), graphit, ohne RGB ---
-m_mouse = noise_rough(principled('mouse', srgb('#2a2c30'), 0.55, spec=0.4), 1800, 0.45, 0.62, bump=0.03, dist=0.0002)
-def mouse_ring(t):
-    pts = []; n = 48
-    for i in range(n):
-        a = i / n * math.pi * 2; c, s_ = math.cos(a), math.sin(a)
-        rx = (0.046 if c < 0 else 0.038) * (1 - 0.15 * t); ry = (0.066 if s_ > 0 else 0.059) * (1 - 0.1 * t)
-        ex = 2.6; px = math.copysign(abs(c) ** (2 / ex), c) * rx; py = math.copysign(abs(s_) ** (2 / ex), s_) * ry
-        if c < 0 and t < 0.35: px -= 0.006 * (1 - t / 0.35) * max(0, -s_ + 0.3)   # Daumenablage unten links
-        pts.append((px, py))
-    return pts
-rings = []
-for k in range(14):
-    t = k / 13; f = math.sqrt(max(0.0, 1 - t ** 2)); z = 0.004 + 0.051 * t
-    rings.append(([(x * (0.25 + 0.75 * f), y * (0.35 + 0.65 * f)) for x, y in mouse_ring(t)], z, 0.17 + MOUSE_DX + 0.006 * t, -0.10 + MOUSE_DY - 0.012 * t))
-env(loft('mouse', rings, m_mouse))
-env(cyl('mouse_wheel', 0.012, 0.007, (0.172 + MOUSE_DX, -0.072 + MOUSE_DY, 0.0445), principled('wheel', srgb('#9aa0a6'), 0.28, metal=1.0), rot=(0, math.pi / 2, 0), verts=40))
-env(cyl('mouse_thumbwheel', 0.009, 0.006, (0.127 + MOUSE_DX, -0.095 + MOUSE_DY, 0.032), principled('wheel2', srgb('#8a9096'), 0.3, metal=1.0), rot=(math.pi / 2, 0, 0.2), verts=32))
+# --- Maus: Logitech MX Master 3S (124,9 × 84,3 × 51 mm), graphit, ohne RGB – Freiform nach Foto (mouse3s.py) ---
+import mouse3s
+mouse3s.build((0.170 + MOUSE_DX, -0.100 + MOUSE_DY, 0.0042), 0.05, env)
 
 # --- Tastaturkabel: vom Gerät in weitem Bogen hinter den Monitorfuß (Foto)
 from premium_lib import curve as _curve
@@ -143,7 +128,11 @@ for k_, a_ in enumerate((-2.05, -1.62)):
     q_ = (_px + math.cos(a_) * 0.0311, _py + math.sin(a_) * 0.0311, 0.0070); rot_ = (math.pi / 2, 0, a_ + math.pi / 2)
     env(cyl(f'bose_jack{k_}', 0.0031, 0.0012, q_, principled('bose_jackm', srgb('#d9dadd'), 0.2, metal=1.0), rot=rot_, verts=28)); env(cyl(f'bose_jackh{k_}', 0.0018, 0.0016, q_, principled('bose_hole', (0, 0, 0), 1.0), rot=rot_, verts=20))
 env(_curve('bose_cable_p', [(_px + 0.020, _py + 0.024, 0.006), (_px + 0.030, _py + 0.045, 0.014), (_px + 0.036, _py + 0.072, 0.008), (_px + 0.050, _py + 0.095, 0.0024), (_px + 0.080, _py + 0.108, 0.0024)], 0.0021, m_cam, res=5))
-if SHOT == 'spk_r':
+if SHOT == 'mouse_a':
+    camera(50, (0.16, -0.20, 0.27), (0.425, -0.10, 0.018))
+elif SHOT == 'mouse_b':
+    camera(50, (0.434, -0.42, 0.20), (0.430, -0.095, 0.018))
+elif SHOT == 'spk_r':
     camera(38, (0.44, -0.02, 0.17), (0.545, 0.38, 0.065))
 elif SHOT == 'spk_l':
     camera(38, (-0.10, 0.0, 0.17), (-0.09, 0.40, 0.075))

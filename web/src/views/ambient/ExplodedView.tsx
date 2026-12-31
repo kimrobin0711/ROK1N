@@ -82,7 +82,7 @@ void main(){
     float a = texture(tCtx, atl(i, loc)).a; float gm = uD[i].z > 0.5 ? texelFetch(tLid, ati(i, loc), 0).b : 0.; if (a < 0.004 && gm < 0.5) continue;
     fz[n] = dec(texelFetch(tGeo, ati(i, loc), 0)) + uB[i].y; fi[n] = i; fl[n] = loc; n++;
   }
-  if (uTubes == 1) { vec4 tc = texelFetch(tTubeC, ivec2(gl_FragCoord.xy), 0); if (tc.a > 0.004) { fz[n] = dec(texelFetch(tTubeD, ivec2(gl_FragCoord.xy), 0)); fi[n] = 99; fl[n] = vec2(0.); n++; } }
+  if (uTubes == 1) { vec4 tc = texelFetch(tTubeC, ivec2(gl_FragCoord.xy), 0); if (tc.a > 0.004) { fz[n] = dec(texelFetch(tTubeD, ivec2(gl_FragCoord.xy), 0)) * 3. - 1.; fi[n] = 99; fl[n] = vec2(0.); n++; } }
   for (int a = 1; a < NM + 1; a++) {            // fern → nah sortieren
     if (a >= n) break;
     float z = fz[a]; int id = fi[a]; vec2 l = fl[a]; int b = a - 1;
@@ -148,7 +148,7 @@ void main(){
 // Kabel/Schläuche: Bänder in Bildschirmrichtung, schattiert wie runde, geflochtene Leitungen; Tiefe für die Verdeckung
 const TVS = `#version 300 es
 in vec2 a0; in vec4 a1; uniform vec4 uView; uniform vec2 uCanvas; out vec4 vA;
-void main(){ vec2 s = uView.xy + a0 * uView.zw; vA = a1; gl_Position = vec4(s.x / uCanvas.x * 2. - 1., 1. - s.y / uCanvas.y * 2., a1.x * 2. - 1., 1.); }`;
+void main(){ vec2 s = uView.xy + a0 * uView.zw; vA = a1; gl_Position = vec4(s.x / uCanvas.x * 2. - 1., 1. - s.y / uCanvas.y * 2., (a1.x + 1.) / 1.5 - 1., 1.); }`;   // Tiefe −1…2 erlaubt: ausgebaute Teile kommen näher als der gerenderte Bereich
 const TFS = `#version 300 es
 precision highp float; in vec4 vA; layout(location = 0) out vec4 oC; layout(location = 1) out vec4 oD; uniform int uStyle; uniform float uBase;
 void main(){
@@ -162,7 +162,7 @@ void main(){
   else if (uStyle == 1) { float rim = smoothstep(0.55, 0.98, abs(v)); c = vec3(0.16, 0.78, 1.0) * (0.10 + 0.9 * rim) * 0.55; cov *= 0.25 + 0.75 * rim; }
   else { float rim = smoothstep(0.7, 0.98, abs(v)); c = mix(vec3(0.008, 0.026, 0.062) * 1.4, vec3(0.6, 0.78, 1.0) * 0.8, rim); }
   oC = vec4(c * cov, cov);
-  float z = clamp(vA.x, 0., 1.) * 65535.; oD = vec4(floor(z / 256.) / 255., mod(floor(z), 256.) / 255., 0., 1.);
+  float z = clamp((vA.x + 1.) / 3., 0., 1.) * 65535.; oD = vec4(floor(z / 256.) / 255., mod(floor(z), 256.) / 255., 0., 1.);
 }`;
 
 interface Props {

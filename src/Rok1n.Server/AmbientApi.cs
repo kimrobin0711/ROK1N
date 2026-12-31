@@ -95,12 +95,14 @@ internal static class AmbientApi
         });
 
         // Live-Desktop-Vorschau für den 3D-Monitor: nur auf ausdrückliche Anforderung der lokalen Oberfläche, nur solange Screen Sync
-        // ohnehin läuft; geliefert wird ausschließlich das vorhandene kleine Farbraster (48 × 27) – nichts wird gespeichert.
+        // eingeschaltet ist (läuft dann, solange die Ansicht offen ist; die Lichtszene bleibt unverändert); geliefert wird ausschließlich das vorhandene kleine Farbraster (48 × 27) – nichts wird gespeichert.
         app.MapGet("/api/ambient/screen-preview", (HttpContext ctx) =>
         {
             if (!IsLocal(ctx)) return Results.StatusCode(403);
+            if (!h.Store.Settings.Ambient.ScreenEnabled) return J(new { ok = false, reason = "off" });
+            E()?.ScreenView();
             var sf = E()?.Screen?.Latest;
-            if (sf is null || DateTimeOffset.UtcNow - sf.At > TimeSpan.FromSeconds(3)) return J(new { ok = false });
+            if (sf is null || DateTimeOffset.UtcNow - sf.At > TimeSpan.FromSeconds(3)) return J(new { ok = false, reason = "starting", error = E()?.Screen?.Error });
             return J(new { ok = true, w = sf.W, h = sf.H, rgb = Convert.ToBase64String(sf.Rgb) });
         });
 

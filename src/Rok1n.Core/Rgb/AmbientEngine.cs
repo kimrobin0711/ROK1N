@@ -81,6 +81,9 @@ public sealed partial class AmbientEngine : IDisposable
     /// <summary>Oberfläche ist offen: Vorschau berechnen und Geräte suchen (ohne Hardware zu steuern).</summary>
     public void Preview() { _previewUntil = DateTimeOffset.UtcNow.AddSeconds(6); _wake.Set(); }
     public void Wake() => _wake.Set();
+    private DateTimeOffset _screenViewUntil = DateTimeOffset.MinValue;
+    /// <summary>Live-Bild auf dem virtuellen Monitor ist gerade geöffnet: Screen Sync (nur wenn eingeschaltet) liefert das kleine Farbraster, ohne dass die Lichtszene wechseln muss.</summary>
+    public void ScreenView() { var first = DateTimeOffset.UtcNow >= _screenViewUntil; _screenViewUntil = DateTimeOffset.UtcNow.AddSeconds(12); if (first) _wake.Set(); }
     /// <summary>Zonengröße über OpenRGB ändern (nur OpenRGB-Geräte). Null bei Erfolg, sonst Fehlermeldung.</summary>
     public string? ResizeZone(string deviceId, string zone, int size)
     {
@@ -232,7 +235,7 @@ public sealed partial class AmbientEngine : IDisposable
             if (!_audio.Running || _audioMic != s.AudioMicrophone) { try { _audio.Stop(); _audio.Start(s.AudioMicrophone); _audioMic = s.AudioMicrophone; } catch (Exception ex) { Log.Warn($"Audio Reactor: {ex.Message}", "amb-audio"); } }
         }
         else if (_audio is { Running: true }) _audio.Stop();
-        var wantS = active && s.ScreenEnabled && Uses(ScreenFx);
+        var wantS = active && s.ScreenEnabled && (Uses(ScreenFx) || DateTimeOffset.UtcNow < _screenViewUntil);
         if (wantS && ScreenFactory is { } sf)
         {
             _screen ??= sf();

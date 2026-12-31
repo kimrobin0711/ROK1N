@@ -456,11 +456,17 @@ if AIO:
     box('pump_fitblock', (0.014, 0.022, 0.05), B(PX + 0.034, PZ, 0.027), M['pump'], 0.003)
     disp = cyl('pump_display', 0.0286, 0.0012, B(PX, PZ, 0.0418), M['display'], rot=RX, verts=96); disp['display'] = 1
     for i, dv in enumerate((0.012, -0.012)):
-        cyl(f'pump_fit{i}', 0.0068, 0.016, B(PX + 0.042, PZ + dv, 0.028), M['pump'], rot=RY, verts=32)
-        cyl(f'pump_fitr{i}', 0.0075, 0.004, B(PX + 0.044, PZ + dv, 0.028), M['pump'], rot=RY, verts=32)
-        for g in range(3): cyl(f'pump_fitg{i}{g}', 0.0072, 0.0008, B(PX + 0.044 + g * 0.003, PZ + dv, 0.028), M['slot'], rot=RY, verts=32)   # Rändelung
+        cyl(f'pump_fit{i}', 0.0062, 0.012, B(PX + 0.0415, PZ + dv, 0.028), M['pump'], rot=RY, verts=32)
         cyl(f'pump_fith{i}', 0.0082, 0.003, B(PX + 0.0365, PZ + dv, 0.028), M['pump'], rot=RY, verts=6)   # Sechskant am Pumpengehäuse
-        cyl(f'pump_fitc{i}', 0.0066, 0.005, B(PX + 0.0505, PZ + dv, 0.028), M['nickel'], rot=RY, verts=32)  # Klemmring am Schlauch
+        # Winkelanschluss (Fotos): kurzer Stutzen zur Seite, 90°-Bogen nach vorne, schwarze Hülse; der Schlauch läuft VOR dem RAM vorbei
+        _bx, _by, _bz = B(PX + 0.048, PZ + dv, 0.028)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=20, radius=0.0070, location=(_bx, _by, _bz)); _sp = bpy.context.object; _sp.name = f'pump_fite{i}'
+        for _c in list(_sp.users_collection): _c.objects.unlink(_sp)
+        col.objects.link(_sp); _sp.data.materials.append(M['pump'])
+        for _pl in _sp.data.polygons: _pl.use_smooth = True
+        cyl(f'pump_fitl{i}', 0.0070, 0.010, (_bx, _by - 0.005, _bz), M['pump'], rot=RX, verts=40)
+        cyl(f'pump_fitk{i}', 0.0078, 0.0016, (_bx, _by - 0.0088, _bz), M['slot'], rot=RX, verts=40)
+        cyl(f'pump_fits{i}', 0.0074, 0.0085, (_bx, _by - 0.0135, _bz), M['slot'], rot=RX, verts=40)
     if RADPOS == 'front':
         RX0 = L / 2 - 0.045; RCZ = (SH + Hh) / 2 + 0.01
         box('radiator', (0.024, 0.12, RADLEN - 0.035), P(RX0, -0.005, RCZ), M['rad'], 0.002)
@@ -490,12 +496,14 @@ if AIO:
             pts = fillet([(x0, y0, z0), (x0 + 0.012, y0, z0), (x0 + 0.034, yh, z0), (BX0 + BW, yh, z0), (xe - 0.055, ye, z0), (xe, ye, z0), (xe, ye, ze)],
                          [0.018, 0.018, 0.03, 0.03, 0.045])
         if PANO and RADPOS == 'top':                    # natürlicher Verlauf nach Foto: hängt leicht durch, große Radien, vorne nach oben zum Radiator
-            pts = ([(x0, y0, z0), (x0 + 0.018, y0, z0 + 0.001), (0.008, 0.030, 0.3445), (0.048, 0.021, 0.3335), (0.088, 0.016, 0.3275), (0.119, 0.018, 0.3445), (0.1335, 0.021, 0.382), (xe, ye, ze - 0.018), (xe, ye, ze)] if i == 0 else
-                   [(x0, y0, z0), (x0 + 0.016, y0, z0), (0.004, 0.026, 0.3225), (0.044, 0.010, 0.3195), (0.088, -0.010, 0.3150), (0.127, -0.027, 0.3340), (0.1445, -0.035, 0.376), (xe + 0.001, ye, ze - 0.02), (xe, ye, ze)])
+            xb, yb = x0 - 0.002, y0                          # Bogenmitte des Winkelanschlusses
+            st = lambda dz: [(xb, yb - 0.0125, z0), (xb, yb - 0.0185, z0), (xb + 0.0022, yb - 0.0255, z0 - dz * 0.2), (xb + 0.0085, yb - 0.0312, z0 - dz * 0.5), (xb + 0.0175, yb - 0.0335, z0 - dz)]
+            pts = (st(0.0008) + [(-0.010, 0.0155, 0.3440), (0.014, 0.0160, 0.3415), (0.048, 0.0170, 0.3335), (0.088, 0.016, 0.3275), (0.119, 0.018, 0.3445), (0.1335, 0.021, 0.382), (xe, ye, ze - 0.018), (xe, ye, ze)] if i == 0 else
+                   st(0.0006) + [(-0.010, 0.0150, 0.3200), (0.014, 0.0125, 0.3195), (0.044, 0.0060, 0.3180), (0.088, -0.010, 0.3150), (0.127, -0.027, 0.3340), (0.1445, -0.035, 0.376), (xe + 0.001, ye, ze - 0.02), (xe, ye, ze)])
         _t = curve(f'tube{i}', pts, 0.0060, M['braid'], res=8)
         if len(pts) > 9: _t.data.resolution_u = 2
         cyl(f'tube_ferr{i}', 0.0074, 0.012, (xe, ye, ze + (0.002 if RADPOS != 'front' else 0)), M['nickel'], verts=32, rot=prot)
-        cyl(f'tube_ferrp{i}', 0.0074, 0.01, (x0 - 0.002, y0, z0), M['nickel'], rot=RY, verts=32)
+        if not (PANO and RADPOS == 'top'): cyl(f'tube_ferrp{i}', 0.0074, 0.01, (x0 - 0.002, y0, z0), M['nickel'], rot=RY, verts=32)
         if RADPOS != 'front':
             for q in range(3): cyl(f'tube_ferrg{i}{q}', 0.0076, 0.0006, (xe, ye, ze - 0.0015 + q * 0.0028), M['slot'], verts=32, rot=prot)   # Pressrillen der Hülse
 else:
@@ -939,6 +947,7 @@ SHOTS = {   # Kamera: Linse, Position, Ziel, Blende, Fokus
     'qa_cable': (40, (gx0 + 0.12, -0.5, Z0 + SH + 0.17), (gx0 + 0.07, -0.03, Z0 + SH + 0.08), 0, None),
     'qa_rad': (40, (0.3, -0.36, Z0 + Hh - 0.12), (0.17, -0.01, Z0 + Hh - 0.06), 0, None),
     'qa_photo': (24, (0.10, -0.47, Z0 + 0.33), (0.035, 0.07, Z0 + 0.30), 0, None),
+    'qa_hose': (38, (0.07, -0.40, 0.37), (-0.045, 0.045, 0.335), 0, None),
     'qa_mb': (42, (0.0, -0.42, Z0 + 0.38), (-0.045, 0.1, Z0 + 0.335), 0, None),
     'ph_int': (0.7493 * 36, (0.0721 + 0.00225, -0.3804, 0.3388), (1.4578, 0.0615, 0.0858), 0, None),
     'ph_desk1': (0.7402 * 36, (1.1363 + 0.00225, -0.5895, 0.9088), (0.8479, 0.8263, 1.3818), 0, None),

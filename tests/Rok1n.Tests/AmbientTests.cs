@@ -452,6 +452,10 @@ public class AmbientStageCTests
         Assert.False(e.Screen?.Running == true);           // Szene nutzt keinen Bildschirm
         s.ActiveScene = "aurora"; e.Preview(); Thread.Sleep(400);
         Assert.False(e.Audio!.Running);                    // Szene ohne Audio → Quelle gestoppt
+        e.ScreenView(); e.Preview(); Thread.Sleep(400);
+        Assert.False(e.Screen?.Running == true);           // Live-Bild geöffnet, aber Screen Sync ist aus → nichts wird gelesen
+        s.ScreenEnabled = true; e.ScreenView(); e.Preview(); Thread.Sleep(400);
+        Assert.True(e.Screen?.Running);                    // eingeschaltet: Live-Bild läuft auch ohne Bildschirm-Szene
         try { Directory.Delete(dir, true); } catch { }
     }
 }

@@ -4,6 +4,7 @@
 // und Fotos; Lage identisch zur Gesamtansicht (desk2.py). Alle Farben ausschließlich aus den von der Licht-Engine berechneten LED-Daten.
 import * as THREE from 'three/webgpu';
 import { attribute, float, instanceIndex, mrt, texture, vec2, vec4, uniform } from 'three/tsl';
+import { drawNameplate, NAMEPLATE } from '../lib/nameplate';
 import type { AmbientState, Device } from '../lib/ambient';
 import { stripPoints, type StripPt } from '../lib/strips';
 import { zoneColors } from '../lib/twin';
@@ -43,7 +44,7 @@ function ledMat(tex: THREE.DataTexture, n: number, gain: THREE.UniformNode, base
 function colorTex(n: number) { const t = new THREE.DataTexture(new Float32Array(n * 4), n, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t; }
 
 export class Workspace {
-  group = new THREE.Group(); wall: THREE.Mesh;
+  group = new THREE.Group(); wall: THREE.Mesh; nameplate = new THREE.Group();
   private kb?: { mesh: THREE.InstancedMesh; tex: THREE.DataTexture; leds: number[]; dev: string };
   private strip?: { mesh: THREE.InstancedMesh; tex: THREE.DataTexture; pts: { dev: string; idx: number; wash: number }[] };
   private pad: { mats: THREE.MeshStandardNodeMaterial[]; dev?: string };
@@ -150,6 +151,10 @@ export class Workspace {
       if (u.dev === 'g9' && pl.g9) pose(m, pl.g9[0], dMon, cfg.monitorRot * Math.PI / 180); else if ((u.dev === 'mm' || u.dev === 'kb' || u.grp === 'pad') && pl.mm) pose(m, pl.mm[0], dPad, cfg.padRot * Math.PI / 180);
     });
     this.group.add(model.scene);
+    // Namensschild vorne rechts auf der Fußplatte, geht mit dem Monitor mit
+    { const t = new THREE.CanvasTexture(drawNameplate()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; const N = NAMEPLATE;
+      const m = new THREE.MeshStandardNodeMaterial({ map: t, transparent: true, roughness: 0.65 }); const q = new THREE.Mesh(new THREE.PlaneGeometry(N.w, N.h), m); q.receiveShadow = true;
+      const p = new THREE.Vector3(N.x, N.y, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), MON_RZ); q.position.set(MON.x + p.x, MON.y + p.y, N.z + 0.0004); q.rotation.z = MON_RZ; this.nameplate.add(q); this.group.add(this.nameplate); }
     // Tastennamen (Reihenfolge = Tasten des Modells) → LED-Index des Geräts über den Namen
     // Tasten des Modells (Reihenfolge wie im Bildpaket) → nächstgelegene LED des Geräts über die Lage (u, v) – wie in der Fotoansicht
     void fetch('./photo/desk-v2/cinematic/manifest.json').then(r => r.json()).then((man: { keys?: { n: string; u: number; v: number }[] }) => {

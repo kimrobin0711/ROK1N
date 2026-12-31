@@ -39,7 +39,12 @@ for g in info['groups']:
 # gemeinsame Skalen
 allc = np.concatenate([np.concatenate([r['studio'].max(axis=2)[r['alpha'] > 0.5], r['iso'].max(axis=2)[r['alpha'] > 0.5]]) for r in G])
 bs = float(np.percentile(allc, 99.9)) or 1.0
-dv = np.concatenate([r['depth'][r['alpha'] > 0.02] for r in G]); zmin, zmax = float(dv.min()) - 0.01, float(dv.max()) + 0.01
+for r in G:                                      # Randpixel mit Hintergrundtiefe (unendlich): nächste gültige Tiefe der Nachbarschaft übernehmen
+    z_ = np.where(r['depth'] < 1e5, r['depth'], np.inf)
+    for _ in range(3):
+        nb = np.minimum.reduce([np.roll(np.roll(z_, a, 0), b, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)]); z_ = np.where(np.isfinite(z_), z_, nb)
+    r['depth0'] = r['depth']; r['depth'] = np.where(np.isfinite(z_), z_, 1e10).astype(np.float32)
+dv = np.concatenate([r['depth'][(r['alpha'] > 0.02) & (r['depth'] < 1e5)] for r in G]); zmin, zmax = float(dv.min()) - 0.01, float(dv.max()) + 0.01
 fanset = sorted({f for r in G for f in r['fans']}); fscale = {}
 for f in fanset:
     v = np.concatenate([r['fans'][f][r['fans'][f] > 1e-5] for r in G if f in r['fans']])
@@ -69,7 +74,7 @@ for r in G:
     geo[S] = np.dstack([(z16 >> 8).astype(np.uint8), (z16 & 255).astype(np.uint8), q8(n[..., 0] * 0.5 + 0.5), q8(n[..., 1] * 0.5 + 0.5)])
     idx = np.rint(r['index']).astype(np.int32); fan = idx // 32 - 1; seg = idx % 32
     R_ = np.where((idx >= 32) & (al > 0.02), 10 + fan, np.where(al > 0.02, 1, 0)); G_ = np.where(idx >= 32, seg, 0)
-    glassM = (r['depth'] < 1e5) if r['meta']['g'].startswith('glass') else np.zeros_like(al, bool)   # Glasfläche (auch wo sie fast durchsichtig ist)
+    glassM = (r['depth0'] < 1e5) if r['meta']['g'].startswith('glass') else np.zeros_like(al, bool)   # Glasfläche (auch wo sie fast durchsichtig ist)
     if glassM.any(): z16 = np.where(glassM, np.clip((np.clip(r['depth'], zmin, zmax) - zmin) / (zmax - zmin) * 65535 + 0.5, 0, 65535), z16).astype(np.uint32); geo[S][..., 0] = (z16 >> 8).astype(np.uint8); geo[S][..., 1] = (z16 & 255).astype(np.uint8)
     lid[S] = np.dstack([R_, G_, np.where(glassM, 255, 0)]).astype(np.uint8)
     for k, f in enumerate(fanset):

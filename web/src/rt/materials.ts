@@ -152,6 +152,9 @@ export function makeMaterial(name: string, d: MatDesc, kind: string, ctx: MatCtx
   m.roughnessNode = mix(name.startsWith('mirror') ? float(0.55) : roughN, float(1), sp); m.metalnessNode = mix(float(name.startsWith('mirror') ? 0 : metal), float(0), sp);
   if (ctx.ir && (d.kind === 'plaster' || name === 'leg' || name === 'wood')) { m.colorNode = (m.colorNode as any).mul(0.06); m.specularIntensityNode = float(0); }   // eslint-disable-line @typescript-eslint/no-explicit-any -- Wand/Boden: nur vorberechnetes Licht (mit Schatten), kein pauschales Umgebungslicht
   // Vorberechnetes Innenlicht (diffus, mit Schatten und indirektem Licht aus Cycles): Albedo × Beleuchtung je Vertex
+  // Platine (matter Lötstopplack) und RAM-Kühler: punktförmige Hilfslichter würden hier grelle weiße Flecken spiegeln
+  if (d.kind === 'pcb') { m.roughnessNode = mix(float(0.78), float(1), sp); m.specularIntensityNode = float(0.25); m.clearcoat = 0; m.clearcoatNode = float(0); }
+  if (name === 'ram' || name === 'heat_dark') { m.roughnessNode = mix(float(0.62), float(1), sp); m.metalnessNode = float(0); m.specularIntensityNode = float(0.3); }
   if (name === 'foot' || name === 'cabinet') { m.colorNode = (m.colorNode as any).mul(0.3); m.metalnessNode = float(0); m.specularIntensityNode = float(0.2); }   // eslint-disable-line @typescript-eslint/no-explicit-any -- Standfüße liegen im Schatten des Gehäuses
   // Gehäuse: Innenlicht in Farbe; Arbeitsplatz: je Kanal ein Lichtset (Natural/Cinematic/Immersive), gewichtet mit Farbe und Stärke
   const irr = attribute('_irr', 'vec3'); const tE = (k: number): any => ctx.ir!.tint.element(k);   // eslint-disable-line @typescript-eslint/no-explicit-any

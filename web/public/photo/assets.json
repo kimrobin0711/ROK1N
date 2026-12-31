@@ -1,41 +1,41 @@
 {
- "model": "gt1-1.46.0",
- "generated": "2026-12-30",
+ "model": "gt1-1.48.0",
+ "generated": "2026-12-31",
  "packages": {
   "rt/case-v1": {
    "label": "Echtzeit-3D",
-   "model": "gt1-1.46.0",
-   "sha": "599e8976d43c"
+   "model": "gt1-1.47.2",
+   "sha": "8522296b1fd0"
   },
   "rt/desk-v1": {
    "label": "Arbeitsplatz Echtzeit-3D",
-   "model": "gt1-1.46.0",
-   "sha": "0ea8f568e128"
+   "model": "gt1-1.47.0",
+   "sha": "1943029e4aa8"
   },
   "case-v1/cinematic": {
    "label": "Foto Cinematic",
-   "model": "gt1-1.46.0",
-   "sha": "40437ce7b018"
+   "model": "gt1-1.47.2",
+   "sha": "f2408070d952"
   },
   "case-v1/editor": {
    "label": "Foto Innenansicht",
-   "model": "gt1-1.46.0",
-   "sha": "a7c2047036b5"
+   "model": "gt1-1.47.2",
+   "sha": "8ae68be06b63"
   },
   "case-v1/explode": {
    "label": "Explosionsansicht",
-   "model": "gt1-1.46.0",
-   "sha": "41a037d4905a"
+   "model": "gt1-1.47.2",
+   "sha": "0a7656619555"
   },
   "desk-v2/cinematic": {
    "label": "Arbeitsplatz (Foto)",
-   "model": "gt1-1.46.0",
-   "sha": "a4ddd1731e8d"
+   "model": "gt1-1.48.0",
+   "sha": "0110ce47b016"
   },
   "showcase": {
    "label": "Showcase-Nahaufnahmen",
-   "model": "gt1-1.46.0",
-   "sha": "f3757208cad6"
+   "model": "gt1-1.47.2",
+   "sha": "36e20be3c807"
   },
   "var-compact": {
    "label": "Variante Kompakt",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NAMEPLATE } from '../src/lib/nameplate';
 import { matchTwin, fanName, type TwinRegistry } from '../src/lib/twin';
 import { resolvePkg } from '../src/lib/twinActive';
 import variantsRaw from '../public/twin/variants.json';
@@ -100,5 +101,37 @@ describe('Darstellungsmodi', () => {
         if (man.open) expect(fs.existsSync(`public/photo/${p}/${l.open}`)).toBe(true);
       }
     }
+  });
+});
+
+describe('Kühlschläuche', () => {
+  it('laufen vor dem RAM vorbei, nicht hindurch', async () => {
+    // @ts-expect-error Node-Modul nur im Testlauf vorhanden
+    const fs = await import('node:fs');
+    const d = JSON.parse(fs.readFileSync('public/photo/rt/case-v1/case.json', 'utf8')) as { cables: { n: string; r: number; pts: number[][] }[]; groups: Record<string, { lo: number[]; hi: number[] }> };
+    const { lo, hi } = d.groups.ram; const tubes = d.cables.filter(c => c.n.startsWith('tube')); expect(tubes).toHaveLength(2);
+    for (const t of tubes) for (const p of t.pts) {
+      const dist = Math.hypot(...[0, 1, 2].map(k => Math.max(lo[k] - p[k], 0, p[k] - hi[k])));
+      expect(dist, `${t.n} ${p}`).toBeGreaterThan(t.r + 0.003);   // mindestens 3 mm Luft
+    }
+  });
+});
+
+describe('Explosionsansicht', () => {
+  it('hat einen endlichen Tiefenbereich (sonst ist die Verdeckung der Teile und Schläuche zufällig)', async () => {
+    // @ts-expect-error Node-Modul nur im Testlauf vorhanden
+    const fs = await import('node:fs');
+    const d = JSON.parse(fs.readFileSync('public/photo/case-v1/explode/xmanifest.json', 'utf8')); expect(d.zmax - d.zmin).toBeGreaterThan(0.1); expect(d.zmax).toBeLessThan(10);
+  });
+});
+
+describe('Namensschild', () => {
+  it('liegt vollständig auf der Fußplatte und passt perspektivisch ins Schreibtischfoto', async () => {
+    // @ts-expect-error Node-Modul nur im Testlauf vorhanden
+    const fs = await import('node:fs');
+    const N = NAMEPLATE; expect(N.x + N.w / 2).toBeLessThan(0.158); expect(N.y - N.h / 2).toBeGreaterThan(-0.096); expect(N.z).toBeGreaterThan(0.011);
+    const man = JSON.parse(fs.readFileSync('public/photo/desk-v2/cinematic/manifest.json', 'utf8')) as { nameplate: number[][]; boxes: Record<string, number[]> }; const q = man.nameplate; expect(q).toHaveLength(4);
+    const b = man.boxes['4']; for (const [x, y, d] of q) { expect(x).toBeGreaterThan(b[0]); expect(x).toBeLessThan(b[2]); expect(y).toBeGreaterThan(b[1]); expect(y).toBeLessThan(b[3]); expect(d).toBeGreaterThan(1); }
+    expect(q[1][0]).toBeGreaterThan(q[0][0]); expect(q[3][1]).toBeGreaterThan(q[0][1]); expect(q[3][2]).toBeLessThan(q[0][2]);   // lesbar von vorn, Vorderkante näher
   });
 });

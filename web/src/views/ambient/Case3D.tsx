@@ -2,6 +2,7 @@
 // zuordnungen wie die Fotoansicht, Lüfter nach Drehzahl, LED-Farben live. Darstellungen Real, Thermal, Holographic, Blueprint auf
 // derselben Szene; Explosion, Scheiben öffnen, Scan, Luftstrom, räumlich verankerte Werte. Technik nur im erweiterten Bereich.
 import { usePvProfile } from './KeyboardPhoto';
+import { rtPool } from '../../rt/pool';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three/webgpu';
 import { ambient, useFramePolling, type AmbientState } from '../../lib/ambient';
@@ -20,6 +21,7 @@ import { RtEngine, QUALITY_LABEL, DISASSEMBLY, type Quality, type RtStats, type 
 import { accentRGB } from './photoGL';
 import { Workspace, casePose, loadWsConfig, saveWsConfig, WS_DEFAULT, type WsConfig } from '../../rt/workspace';
 import { useAssets, staleAssets } from '../../lib/assets';
+import { setNameplate, useNameplate } from '../../lib/nameplate';
 import { drawWs, loadWsScreen, saveWsScreen, type WsScreen } from './wsScreen';
 
 const DEFAULT_BASE = './photo/rt/case-v1/';
@@ -67,11 +69,11 @@ function spark(v: number[]) { const lo = Math.min(...v), hi = Math.max(...v), r 
 const TOUR = ['cinematic', 'cu_fans', 'sc_aio', 'cu_gpu', 'sc_board', 'sc_rad', 'editor', 'sc_hero'];
 
 function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb, tour, ws, onReload, onDevice }: { onDevice?: (d: string) => void; onReload?: () => void; base: string; st: AmbientState; label: string; onFallback?: () => void; initialMode: Mode; modes: boolean; ctl?: Case3DCtl; amb: boolean; tour?: number; ws: boolean }) {
-  const cv = useRef<HTMLCanvasElement>(null); const eng = useRef<RtEngine | null>(null); const tags = useRef<HTMLDivElement>(null);
+  const cv = useRef<HTMLCanvasElement | null>(null); const host = useRef<HTMLDivElement>(null); const eng = useRef<RtEngine | null>(null); const tags = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false); const [err, setErr] = useState<string>(); const [stage, setStage] = useState('3D-Modell wird geladen …');
   const [prefs, setPrefsS] = useState<Prefs>(loadPrefs); const setPrefs = (p: Partial<Prefs>) => setPrefsS(o => { const n = { ...o, ...p }; try { localStorage.setItem(PKEY, JSON.stringify(n)); } catch { /* egal */ } return n; });
   const [adv, setAdv] = useState(false); const [shot, setShot] = useState(ws ? 'ws_front' : 'cinematic');
-  const wsRef = useRef<Workspace | null>(null); const [wall, setWall] = useState(true); const [wsScreen, setWsScreen] = useState<WsScreen>(loadWsScreen); const wsScreenRef = useRef(wsScreen); wsScreenRef.current = wsScreen; const [liveOk, setLiveOk] = useState(true); const [wsCfg] = useState<WsConfig>(loadWsConfig); const [wsEdit, setWsEdit] = useState<WsConfig>(wsCfg); const assets = useAssets(); const stale = staleAssets(assets);
+  const wsRef = useRef<Workspace | null>(null); const [wall, setWall] = useState(true); const [wsScreen, setWsScreen] = useState<WsScreen>(loadWsScreen); const wsScreenRef = useRef(wsScreen); wsScreenRef.current = wsScreen; const [liveMsg, setLiveMsg] = useState<'ok' | 'off' | 'starting' | string>('ok'); const [wsCfg] = useState<WsConfig>(loadWsConfig); const [wsEdit, setWsEdit] = useState<WsConfig>(wsCfg); const assets = useAssets(); const stale = staleAssets(assets);
   const [mode, setMode] = useState<Mode>(initialMode); const [deg, setDeg] = useState(0); const [glass, setGlass] = useState(false);
   const [air, setAir] = useState(false); const [vals, setVals] = useState(false); const [playing, setPlaying] = useState(false);
   const [sel, setSel] = useState<string | null>(null); const [stats, setStats] = useState<RtStats | null>(null);
@@ -94,9 +96,9 @@ function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb
     const t2 = setInterval(() => { const scr = (w as unknown as { scr: HTMLCanvasElement }).scr; const m = wsScreenRef.current;
       if (m === 'live') {   // nur auf ausdrückliche Wahl: kleines Farbraster von Screen Sync, nicht gespeichert
         if (liveBusy) return; liveBusy = true;
-        void api.get<{ ok: boolean; w?: number; h?: number; rgb?: string }>('/api/ambient/screen-preview').then(r => {
+        void api.get<{ ok: boolean; w?: number; h?: number; rgb?: string; reason?: string; error?: string | null }>('/api/ambient/screen-preview').then(r => {
           const live = r.ok && r.w && r.h && r.rgb ? { w: r.w, h: r.h, rgb: Uint8Array.from(atob(r.rgb), c => c.charCodeAt(0)) } : null;
-          drawWs(scr, stRef.current, 'live', live); w.screenChanged(); setLiveOk(!!live); }).catch(() => setLiveOk(false)).finally(() => { liveBusy = false; });
+          drawWs(scr, stRef.current, 'live', live); w.screenChanged(); setLiveMsg(live ? 'ok' : r.reason === 'off' ? 'off' : r.error || 'starting'); }).catch(() => setLiveMsg('Live-Bild nicht verfügbar')).finally(() => { liveBusy = false; });
         return;
       }
       drawWs(scr, stRef.current, m, null); w.screenChanged(); }, 250);
@@ -111,22 +113,25 @@ function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb
   const gaming = !!(st as { currentGame?: string | null }).currentGame;
 
   useEffect(() => {
-    const c = cv.current!; const e = new RtEngine(c); let alive = true;
-    e.init(base).then(async () => {
-      if (!alive) { e.dispose(); return; }
+    let alive = true; const { entry, reused } = rtPool.acquire(`${base}|${ws ? JSON.stringify(wsCfg) : ''}`, async c => {
+      const e = new RtEngine(c); await e.init(base); let w: Workspace | null = null;
       if (ws) {   // Arbeitsplatz vor dem Vorbereiten der Shader einsetzen (eine Kompilierung für alles)
         const scr = document.createElement('canvas'); scr.width = 2048; scr.height = 576;
         drawWs(scr, stRef.current, wsScreenRef.current, null);
-        const dm = await e.loadDesk('./photo/rt/desk-v1/'); if (!alive) return;
-        const w = new Workspace(stRef.current, scr, wsCfg, dm); w.ir = e.deskIr as never; (w as unknown as { scr: HTMLCanvasElement }).scr = scr; wsRef.current = w; e.addWorkspace(w.group, casePose(wsCfg), WS_SHOTS); e.shot('ws_front', true);
+        const dm = await e.loadDesk('./photo/rt/desk-v1/');
+        w = new Workspace(stRef.current, scr, wsCfg, dm); w.ir = e.deskIr as never; (w as unknown as { scr: HTMLCanvasElement }).scr = scr; e.addWorkspace(w.group, casePose(wsCfg), WS_SHOTS); e.shot('ws_front', true);
       }
-      setStage('Darstellung wird vorbereitet …'); e.resize(); await e.warm(); if (!alive) { e.dispose(); return; }
-      eng.current = e; (c as HTMLCanvasElement & { __rt?: RtEngine }).__rt = e; e.setAccent(accentRGB(c));
-      e.onFirstFrame = () => { if (alive) setReady(true); }; e.start();
+      if (alive) setStage('Darstellung wird vorbereitet …'); e.resize(); await e.warm(); return { e, w };
+    });
+    const c = rtPool.canvasOf(entry); c.setAttribute('aria-label', label); cv.current = c; host.current!.appendChild(c);
+    entry.view.then(({ e, w }) => {
+      if (!alive) return; wsRef.current = w; eng.current = e; (c as HTMLCanvasElement & { __rt?: RtEngine }).__rt = e; e.setAccent(accentRGB(c));
       e.onPlayEnd = k => { setPlaying(false); setDeg(k === 'disassemble' ? 1 : 0); };
+      if (reused) { e.selected = e.hovered = null; e.drift = 0; e.airflow = false; e.explode = {}; e.resize(); e.shot(ws ? 'ws_front' : 'cinematic', true); e.highlight(); e.start(); setReady(true); }
+      else { e.onFirstFrame = () => { if (alive) setReady(true); }; e.resize(); e.start(); }
     }).catch(x => { if (alive) setErr(String(x?.message ?? x)); });
     const ro = new ResizeObserver(() => eng.current?.resize()); ro.observe(c);
-    return () => { alive = false; ro.disconnect(); wsRef.current?.dispose(); wsRef.current = null; eng.current?.dispose(); eng.current = null; };
+    return () => { alive = false; ro.disconnect(); wsRef.current = null; eng.current = null; rtPool.release(entry); };
   }, [base]);
   // Rendern pausieren, wenn die Ansicht nicht sichtbar ist
   useEffect(() => {
@@ -136,6 +141,7 @@ function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb
     document.addEventListener('visibilitychange', upd);
     return () => { io.disconnect(); document.removeEventListener('visibilitychange', upd); };
   }, [ready]);
+  const plate = useNameplate(); useEffect(() => { if (!ready || !wsRef.current) return; wsRef.current.nameplate.visible = plate; eng.current?.markDirty(); }, [plate, ready]);
   const pvp = usePvProfile(); useEffect(() => { if (ready) eng.current?.setProfile(pvp); }, [pvp, ready]);
   useEffect(() => {
     const e = eng.current; if (!e || !ready || benching) return; const g = gaming && prefs.gaming;
@@ -252,7 +258,7 @@ function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb
   );
   return (
     <div className={`rt3 rt3-${mode}`}><FramePoll on={pollLed} />
-      <canvas ref={cv} className="rt3-gl" role="img" aria-label={label} style={{ opacity: ready ? 1 : 0 }}
+      <div ref={host} className="rt3-host" data-ready={ready}
         onPointerMove={onMove} onPointerDown={ev => { down.current = [ev.clientX, ev.clientY]; }} onPointerUp={onUp} onPointerLeave={() => { const e = eng.current; if (e && e.hovered) { e.hovered = null; e.highlight(); } }} />
       <div ref={tags} className="rt3-tags" aria-hidden="true" style={{ visibility: ready ? undefined : "hidden" }}>
         {tour == null && tagGroups.map(g => { const t = tele(g)!; const pv = g === 'cpu' ? pumpValuesFrom(s) : null;
@@ -296,7 +302,9 @@ function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb
           <label className="rt3-chk"><input type="checkbox" checked={prefs.gaming} onChange={e => setPrefs({ gaming: e.target.checked })} /> Beim Spielen sparsam (10 fps, niedrige Qualität)</label>
           <label className="rt3-chk"><input type="checkbox" checked={prefs.perf} onChange={e => setPrefs({ perf: e.target.checked })} /> Leistung anzeigen</label>
           {ws && <div className="rt3-field"><span>Monitor</span><div className="rt3-seg" role="group" aria-label="Monitorinhalt">{([['off', 'Aus'], ['wallpaper', 'Hintergrund'], ['command', 'Command Center'], ['live', 'Live']] as const).map(([k, l]) => <button key={k} aria-pressed={wsScreen === k} title={k === 'live' ? 'Live-Vorschau des Desktops (kleines Farbraster von Screen Sync, wird nicht gespeichert)' : undefined} onClick={() => { setWsScreen(k); saveWsScreen(k); }}>{l}</button>)}</div></div>}
-          {ws && wsScreen === 'live' && !liveOk && <p className="dim small">Live-Vorschau braucht eingeschaltetes Screen Sync.</p>}
+          {ws && <label className="rt3-field"><span>Namensschild</span><input type="checkbox" checked={plate} onChange={e => setNameplate(e.target.checked)} /></label>}
+          {ws && wsScreen === 'live' && liveMsg === 'off' && <button className="rt3-tg" title="Der Bildschirm wird nur als kleines Farbraster gelesen und nicht gespeichert. Deine Lichtszene bleibt unverändert." onClick={() => void ambient.post('/api/ambient/settings', { screenEnabled: true })}>Screen Sync einschalten</button>}
+          {ws && wsScreen === 'live' && liveMsg !== 'ok' && liveMsg !== 'off' && <p className="dim small">{liveMsg === 'starting' ? 'Live-Bild startet …' : liveMsg}</p>}
 
           {assets && <p className="rt3-asset dim small">Modellstand {assets.model}{stale.length ? ` · älter: ${stale.map(x => x.label).join(', ')} (${stale[0].model})` : ' · Foto, 3D, Explosion und Arbeitsplatz gleich'}</p>}
           <div className="rt3-bench">
@@ -316,8 +324,8 @@ function Case3DInner({ base, st, label, onFallback, initialMode, modes, ctl, amb
             {([['monitor', 'Monitor-Mitte', 60, 100, 'cm', 'Monitor-Mitte in cm von links'], ['monitorRot', 'Monitor drehen', -20, 20, '°', 'Drehung des Monitors in Grad'], ['pad', 'Mauspad-Mitte', 47, 113, 'cm', 'Mauspad-Mitte in cm von links'], ['padRot', 'Mauspad drehen', -20, 20, '°', 'Drehung von Mauspad, Tastatur und Maus in Grad'], ['caseWall', 'PC-Abstand zur Wand', 0, 20, 'cm', 'Abstand des PCs zur Wand in cm'], ['caseRot', 'PC drehen', -30, 30, '°', 'Drehung des PCs in Grad']] as const).map(([k, l, lo, hi, u, aria]) =>
               <label key={k}>{l}<input type="range" min={lo} max={hi} value={wsEdit[k]} onChange={e => setWsEdit({ ...wsEdit, [k]: +e.target.value })} aria-label={aria} /><b className="num">{wsEdit[k]} {u}</b></label>)}
             <div className="rt3-seg" role="group" aria-label="PC-Seite">{([['left', 'PC links'], ['right', 'PC rechts']] as const).map(([k, l]) => <button key={k} aria-pressed={wsEdit.caseSide === k} onClick={() => setWsEdit({ ...wsEdit, caseSide: k })}>{l}</button>)}</div>
-            <div className="rt3-row"><button className="as-btn sm" disabled={JSON.stringify(wsEdit) === JSON.stringify(wsCfg)} onClick={() => { saveWsConfig(wsEdit); onReload?.(); }}>Übernehmen</button>
-              <button className="as-btn sm ghost" onClick={() => { saveWsConfig(WS_DEFAULT); onReload?.(); }}>Wie auf den Fotos</button></div>
+            <div className="rt3-row"><button className="as-btn sm" disabled={JSON.stringify(wsEdit) === JSON.stringify(wsCfg)} onClick={() => { saveWsConfig(wsEdit); rtPool.clear(); onReload?.(); }}>Übernehmen</button>
+              <button className="as-btn sm ghost" onClick={() => { saveWsConfig(WS_DEFAULT); rtPool.clear(); onReload?.(); }}>Wie auf den Fotos</button></div>
           </div>}
         {sel && <aside className="rt3-card" aria-live="polite">
           <div className="rt3-card-h"><h3>{selL}</h3><button className="as-btn sm ghost" onClick={() => { setSel(null); eng.current?.shot(shot); }} aria-label="Auswahl aufheben">×</button></div>
